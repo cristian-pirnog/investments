@@ -1,0 +1,12 @@
+# Python cache directories
+__pycache__/
+
+# pixi environments
+.pixi
+
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# Output files (images, reports, etc.)
+outputs/

@@ -1,0 +1,42 @@
+[project]
+name = "market-watcher"
+version = "0.1.0"
+description = "A Python program that watches the market"
+authors = [
+    {name = "Investment Team"}
+]
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "yfinance>=0.2.18",
+    "pandas>=2.0.0",
+    "click>=8.0.0",
+    "matplotlib>=3.5.0",
+    "seaborn>=0.11.0",
+    "numpy>=1.21.0",
+]
+
+[tool.pixi.project]
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
+
+[tool.pixi.dependencies]
+python = ">=3.8,<4"
+pandas = ">=2.0.0"
+sqlite = "*"
+click = ">=8.0.0"
+matplotlib = ">=3.5.0"
+seaborn = ">=0.11.0"
+numpy = ">=1.21.0"
+yfinance = ">=0.2.18"
+
+[tool.pixi.tasks]
+init-5y = "python investments/main.py init 5"
+update = "python investments/main.py update"
+analyse-drawdown = "python investments/main.py analyse drawdown"
+analyse-covmat = "python investments/main.py analyse covmat"
+install = "pixi install"
+
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
