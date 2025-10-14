@@ -13,9 +13,9 @@ from pathlib import Path
 
 # Import core classes from command modules
 from init_db import DatabaseInitializer
-from update_cmd import MarketUpdater
-from analyse_drawdown_cmd import MarketAnalyzer
-from analyse_covmat_cmd import MarketCovarianceAnalyzer
+from update import MarketUpdater
+from analyse_drawdown import MarketAnalyzer
+from analyse_covmat import MarketCovarianceAnalyzer
 
 
 def _curr_dir() -> Path:

@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""
+Yahoo Finance Utilities
+
+Common functionality for fetching data from Yahoo Finance.
+"""
+
+import yfinance as yf
+import pandas as pd
+from datetime import datetime, timedelta
+from curl_cffi import requests
+from typing import Optional
+
+
+class YahooFinanceClient:
+    """Unified client for Yahoo Finance data fetching."""
+    
+    def __init__(self):
+        """Initialize the Yahoo Finance client with a reusable session."""
+        self.session = requests.Session(impersonate="chrome")
+    
+    def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
+        """
+        Fetch historical data for a given symbol.
+        
+        Args:
+            symbol: Stock symbol (e.g., 'AAPL')
+            years: Number of years of historical data to fetch
+            
+        Returns:
+            DataFrame with historical data, empty DataFrame if error occurs
+        """
+        try:
+            ticker = yf.Ticker(symbol, session=self.session)
+            period = f"{years}y"
+            hist = ticker.history(period=period)
+            
+            if hist.empty:
+                print(f"No data found for symbol: {symbol}")
+                return pd.DataFrame()
+            
+            print(f"Fetched {len(hist)} records for {symbol} ({years} years)")
+            return hist
+        except Exception as e:
+            print(f"Error fetching historical data for {symbol}: {e}")
+            return pd.DataFrame()
+    
+    def fetch_recent_data(self, symbol: str, start_date: str, 
+                         end_date: Optional[datetime] = None) -> pd.DataFrame:
+        """
+        Fetch recent data for a symbol since the given date.
+        
+        Args:
+            symbol: Stock symbol (e.g., 'AAPL')
+            start_date: Start date in 'YYYY-MM-DD' format
+            end_date: End date, defaults to current date
+            
+        Returns:
+            DataFrame with recent data, empty DataFrame if error occurs
+        """
+        try:
+            ticker = yf.Ticker(symbol, session=self.session)
+            
+            # Add one day to start_date to avoid duplicates
+            start_datetime = datetime.strptime(start_date, '%Y-%m-%d') + timedelta(days=1)
+            end_datetime = end_date or datetime.now()
+            
+            hist = ticker.history(start=start_datetime, end=end_datetime)
+            
+            if hist.empty:
+                print(f"No new data found for symbol: {symbol}")
+                return pd.DataFrame()
+            
+            print(f"Fetched {len(hist)} new records for {symbol}")
+            return hist
+        except Exception as e:
+            print(f"Error fetching recent data for {symbol}: {e}")
+            return pd.DataFrame()
+    
+    def close(self):
+        """Close the session (cleanup method)."""
+        if hasattr(self.session, 'close'):
+            self.session.close()
