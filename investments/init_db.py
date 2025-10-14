@@ -6,13 +6,15 @@ This module handles the initialization of the market data database,
 fetching historical data from Yahoo Finance and storing it in SQLite.
 """
 
-import sqlite3
 import yfinance as yf
 import pandas as pd
-from datetime import datetime, timedelta
+from datetime import datetime
 import os
 import sys
 from typing import List
+from curl_cffi import requests
+
+from market_data import MarketData
 
 
 class DatabaseInitializer:
@@ -25,41 +27,7 @@ class DatabaseInitializer:
         """
         self.db_path = db_path
         self.products_file = products_file
-        self.conn = None
-        
-    def connect_db(self):
-        """Connect to the SQLite database."""
-        try:
-            self.conn = sqlite3.connect(self.db_path)
-            print(f"Connected to database: {self.db_path}")
-        except sqlite3.Error as e:
-            print(f"Error connecting to database: {e}")
-            sys.exit(1)
-    
-    def create_table(self):
-        """Create the market_data table if it doesn't exist."""
-        create_table_sql = """
-        CREATE TABLE IF NOT EXISTS market_data (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            productId TEXT NOT NULL,
-            date TEXT NOT NULL,
-            openBidPrice REAL,
-            openAskPrice REAL,
-            closeBidPrice REAL,
-            closeAskPrice REAL,
-            volume INTEGER,
-            UNIQUE(productId, date)
-        );
-        """
-        
-        try:
-            cursor = self.conn.cursor()
-            cursor.execute(create_table_sql)
-            self.conn.commit()
-            print("Market data table created successfully")
-        except sqlite3.Error as e:
-            print(f"Error creating table: {e}")
-            sys.exit(1)
+        self.market_data = MarketData(db_path)
     
     def read_products(self) -> List[str]:
         """Read product symbols from file.
@@ -91,7 +59,9 @@ class DatabaseInitializer:
             DataFrame with historical data
         """
         try:
-            ticker = yf.Ticker(symbol)
+            session = requests.Session(impersonate="chrome")
+
+            ticker = yf.Ticker(symbol, session=session)
             period = f"{years}y"
             hist = ticker.history(period=period)
             
@@ -105,81 +75,6 @@ class DatabaseInitializer:
             print(f"Error fetching data for {symbol}: {e}")
             return pd.DataFrame()
     
-    def process_and_store_data(self, symbol: str, data: pd.DataFrame):
-        """Process historical data and store it in the database.
-        
-        Args:
-            symbol: Stock symbol
-            data: Historical data DataFrame from yfinance
-        """
-        if data.empty:
-            return
-        
-        cursor = self.conn.cursor()
-        
-        for date, row in data.iterrows():
-            try:
-                # Note: Yahoo Finance provides OHLC data, not bid/ask prices
-                # We'll use Open as both bid and ask prices for open
-                # and Close as both bid and ask prices for close
-                # This is a reasonable approximation for historical data
-                
-                cursor.execute("""
-                    INSERT OR REPLACE INTO market_data 
-                    (productId, date, openBidPrice, openAskPrice, closeBidPrice, closeAskPrice, volume)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    symbol,
-                    date.strftime('%Y-%m-%d'),
-                    float(row['Open']),      # openBidPrice
-                    float(row['Open']),      # openAskPrice
-                    float(row['Close']),     # closeBidPrice
-                    float(row['Close']),     # closeAskPrice
-                    int(row['Volume'])       # volume
-                ))
-            except Exception as e:
-                print(f"Error storing data for {symbol} on {date}: {e}")
-                continue
-        
-        self.conn.commit()
-        print(f"Stored {len(data)} records for {symbol}")
-    
-    def get_data_summary(self):
-        """Print a summary of the data in the database."""
-        try:
-            cursor = self.conn.cursor()
-            
-            # Get total records
-            cursor.execute("SELECT COUNT(*) FROM market_data")
-            total_records = cursor.fetchone()[0]
-            
-            # Get unique products
-            cursor.execute("SELECT COUNT(DISTINCT productId) FROM market_data")
-            unique_products = cursor.fetchone()[0]
-            
-            # Get date range
-            cursor.execute("SELECT MIN(date), MAX(date) FROM market_data")
-            min_date, max_date = cursor.fetchone()
-            
-            print("\n=== Data Summary ===")
-            print(f"Total records: {total_records}")
-            print(f"Unique products: {unique_products}")
-            print(f"Date range: {min_date} to {max_date}")
-            
-            # Show records per product
-            cursor.execute("""
-                SELECT productId, COUNT(*) as record_count 
-                FROM market_data 
-                GROUP BY productId 
-                ORDER BY record_count DESC
-            """)
-            
-            print("\nRecords per product:")
-            for product, count in cursor.fetchall():
-                print(f"  {product}: {count}")
-                
-        except sqlite3.Error as e:
-            print(f"Error getting data summary: {e}")
     
     def initialize_database(self, years: int = 2):
         """Initialize the database with historical data.
@@ -190,10 +85,10 @@ class DatabaseInitializer:
         print(f"Initializing market data database with {years} years of data...")
         
         # Connect to database
-        self.connect_db()
+        self.market_data.connect_db()
         
         # Create table
-        self.create_table()
+        self.market_data.create_table()
         
         # Read products
         products = self.read_products()
@@ -209,16 +104,14 @@ class DatabaseInitializer:
             # Fetch historical data
             historical_data = self.fetch_historical_data(symbol, years)
             
-            # Store in database
-            self.process_and_store_data(symbol, historical_data)
+            # Store in database using MarketData
+            self.market_data.insert_market_data(symbol, historical_data)
         
         # Show summary
-        self.get_data_summary()
+        self.market_data.print_database_summary()
         
         print("\n✅ Database initialization completed!")
     
     def close(self):
         """Close database connection."""
-        if self.conn:
-            self.conn.close()
-            print("Database connection closed")
+        self.market_data.close()

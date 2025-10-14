@@ -145,6 +145,7 @@ This project includes the following key dependencies:
 - **matplotlib**: Plotting library for visualizations
 - **seaborn**: Statistical data visualization (for heatmaps)
 - **numpy**: Numerical computing
+- **curl-cffi**: HTTP client library with modern TLS support
 - **sqlite3**: Database (built into Python)
 
 ## Why Pixi?

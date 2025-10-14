@@ -9,7 +9,7 @@ import sqlite3
 import pandas as pd
 from datetime import datetime, timedelta
 import sys
-from typing import List, Dict, Tuple
+from typing import List, Dict
 
 
 class MarketData:
@@ -159,6 +159,111 @@ class MarketData:
             'date_range': (min_date, max_date),
             'records_per_product': records_per_product
         }
+    
+    def create_table(self):
+        """Create the market_data table if it doesn't exist."""
+        create_table_sql = """
+        CREATE TABLE IF NOT EXISTS market_data (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            productId TEXT NOT NULL,
+            date TEXT NOT NULL,
+            openBidPrice REAL,
+            openAskPrice REAL,
+            closeBidPrice REAL,
+            closeAskPrice REAL,
+            volume INTEGER,
+            UNIQUE(productId, date)
+        );
+        """
+        
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(create_table_sql)
+            self.conn.commit()
+            print("Market data table created successfully")
+        except sqlite3.Error as e:
+            print(f"Error creating table: {e}")
+            sys.exit(1)
+    
+    def insert_market_data(self, symbol: str, data: pd.DataFrame) -> int:
+        """Insert market data for a symbol into the database.
+        
+        Args:
+            symbol: Stock symbol
+            data: Historical data DataFrame from yfinance
+            
+        Returns:
+            Number of records inserted
+        """
+        if data.empty:
+            return 0
+        
+        cursor = self.conn.cursor()
+        records_added = 0
+        
+        for date, row in data.iterrows():
+            try:
+                # Note: Yahoo Finance provides OHLC data, not bid/ask prices
+                # We'll use Open as both bid and ask prices for open
+                # and Close as both bid and ask prices for close
+                # This is a reasonable approximation for historical data
+                
+                cursor.execute("""
+                    INSERT OR REPLACE INTO market_data 
+                    (productId, date, openBidPrice, openAskPrice, closeBidPrice, closeAskPrice, volume)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    symbol,
+                    date.strftime('%Y-%m-%d'),
+                    float(row['Open']),      # openBidPrice
+                    float(row['Open']),      # openAskPrice
+                    float(row['Close']),     # closeBidPrice
+                    float(row['Close']),     # closeAskPrice
+                    int(row['Volume'])       # volume
+                ))
+                records_added += 1
+            except Exception as e:
+                print(f"Error storing data for {symbol} on {date}: {e}")
+                continue
+        
+        self.conn.commit()
+        print(f"Stored {records_added} records for {symbol}")
+        return records_added
+    
+    def get_latest_date_for_product(self, symbol: str) -> str:
+        """Get the latest date for a given product in the database.
+        
+        Args:
+            symbol: Product symbol
+            
+        Returns:
+            Latest date as string, or "1900-01-01" if no data exists
+        """
+        cursor = self.conn.cursor()
+        cursor.execute("""
+            SELECT MAX(date) FROM market_data WHERE productId = ?
+        """, (symbol,))
+        result = cursor.fetchone()[0]
+        return result if result else "1900-01-01"
+    
+    def print_database_summary(self):
+        """Print a comprehensive summary of the data in the database."""
+        try:
+            summary = self.get_database_summary()
+            
+            print("\n=== Data Summary ===")
+            print(f"Total records: {summary['total_records']}")
+            print(f"Unique products: {summary['unique_products']}")
+            
+            if summary['date_range'][0] and summary['date_range'][1]:
+                print(f"Date range: {summary['date_range'][0]} to {summary['date_range'][1]}")
+            
+            print("\nRecords per product:")
+            for product, count in summary['records_per_product'].items():
+                print(f"  {product}: {count}")
+                
+        except sqlite3.Error as e:
+            print(f"Error getting data summary: {e}")
     
     def check_data_exists(self) -> bool:
         """Check if any data exists in the database.
