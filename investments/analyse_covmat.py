@@ -11,14 +11,11 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from pathlib import Path
 
-from market_data import MarketData
+from common.base_analyzer import BaseMarketAnalyzer
 
 
-class MarketStatistics:
+class MarketStatistics(BaseMarketAnalyzer):
     """Handles covariance and correlation matrix analysis of market data."""
-    
-    def __init__(self, db_path: str):
-        self.market_data = MarketData(db_path)
     
     def calculate_returns(self, price_data: pd.DataFrame) -> pd.DataFrame:
         """Calculate daily returns from price data."""
@@ -128,7 +125,7 @@ class MarketStatistics:
             
         print(f"Analyzing {' and '.join(analysis_types)} {'matrix' if len(analysis_types) == 1 else 'matrices'} for the last {days} days...")
         
-        self.market_data.connect_db()
+        self.ensure_connection()
         
         # Get market data
         price_data = self.market_data.get_price_data_for_period(days)
@@ -184,13 +181,13 @@ class MarketStatistics:
         
         print(f"\n✅ {' and '.join([t.capitalize() for t in analysis_types])} analysis completed!")
     
+    def analyze(self, *args, **kwargs):
+        """Implementation of abstract analyze method."""
+        return self.analyze_statistics(*args, **kwargs)
+    
     def analyze_covariance(self, days: int = 252):
         """Analyze covariance matrix only (for backward compatibility)."""
         self.analyze_statistics(days, include_covariance=True, include_correlation=False)
-    
-    def close(self):
-        """Close database connection."""
-        self.market_data.close()
 
 
 # CLI functionality has been moved to main.py

@@ -5,15 +5,14 @@ Update Command Module
 Handles updating market data with the latest values from Yahoo Finance.
 """
 
-import yfinance as yf
 import pandas as pd
-from datetime import datetime, timedelta
-import os
+from datetime import datetime
 from typing import List
-from curl_cffi import requests
 
 from init_db import DatabaseInitializer
 from market_data import MarketData
+from common.yahoo_finance_utils import YahooFinanceClient
+from common.file_utils import read_products_from_file
 
 
 class MarketUpdater:
@@ -23,42 +22,20 @@ class MarketUpdater:
         self.db_path = db_path
         self.products_file = products_file
         self.market_data = MarketData(db_path)
+        self.yahoo_client = YahooFinanceClient()
     
     def get_products_from_file(self) -> List[str]:
         """Read product symbols from file."""
-        if not os.path.exists(self.products_file):
-            print(f"Products file not found: {self.products_file}")
-            return []
-        
         try:
-            with open(self.products_file, 'r') as f:
-                products = [line.strip() for line in f if line.strip()]
-            return products
-        except IOError as e:
-            print(f"Error reading products file: {e}")
+            return read_products_from_file(self.products_file)
+        except (FileNotFoundError, IOError) as e:
+            print(f"Error: {e}")
             return []
     
     
     def fetch_recent_data(self, symbol: str, start_date: str) -> pd.DataFrame:
         """Fetch recent data for a symbol since the given date."""
-        try:
-            session = requests.Session(impersonate="chrome")
-            ticker = yf.Ticker(symbol, session=session)
-            # Add one day to start_date to avoid duplicates
-            start_datetime = datetime.strptime(start_date, '%Y-%m-%d') + timedelta(days=1)
-            end_datetime = datetime.now()
-            
-            hist = ticker.history(start=start_datetime, end=end_datetime)
-            
-            if hist.empty:
-                print(f"No new data found for symbol: {symbol}")
-                return pd.DataFrame()
-            
-            print(f"Fetched {len(hist)} new records for {symbol}")
-            return hist
-        except Exception as e:
-            print(f"Error fetching data for {symbol}: {e}")
-            return pd.DataFrame()
+        return self.yahoo_client.fetch_recent_data(symbol, start_date)
     
     
     def update_market_data(self):
@@ -102,8 +79,9 @@ class MarketUpdater:
         print("\n✅ Market data update completed!")
     
     def close(self):
-        """Close database connection."""
+        """Close database connection and yahoo client."""
         self.market_data.close()
+        self.yahoo_client.close()
 
 
 # CLI functionality has been moved to main.py

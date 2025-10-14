@@ -6,15 +6,13 @@ This module handles the initialization of the market data database,
 fetching historical data from Yahoo Finance and storing it in SQLite.
 """
 
-import yfinance as yf
 import pandas as pd
 from datetime import datetime
-import os
-import sys
 from typing import List
-from curl_cffi import requests
 
 from market_data import MarketData
+from common.yahoo_finance_utils import YahooFinanceClient
+from common.file_utils import read_products_from_file
 
 
 class DatabaseInitializer:
@@ -28,6 +26,7 @@ class DatabaseInitializer:
         self.db_path = db_path
         self.products_file = products_file
         self.market_data = MarketData(db_path)
+        self.yahoo_client = YahooFinanceClient()
     
     def read_products(self) -> List[str]:
         """Read product symbols from file.
@@ -35,18 +34,7 @@ class DatabaseInitializer:
         Returns:
             List of product symbols
         """
-        if not os.path.exists(self.products_file):
-            print(f"Products file not found: {self.products_file}")
-            sys.exit(1)
-        
-        try:
-            with open(self.products_file, 'r') as f:
-                products = [line.strip() for line in f if line.strip()]
-            print(f"Read {len(products)} products from {self.products_file}")
-            return products
-        except IOError as e:
-            print(f"Error reading products file: {e}")
-            sys.exit(1)
+        return read_products_from_file(self.products_file)
     
     def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
         """Fetch historical data for a given symbol.
@@ -58,22 +46,7 @@ class DatabaseInitializer:
         Returns:
             DataFrame with historical data
         """
-        try:
-            session = requests.Session(impersonate="chrome")
-
-            ticker = yf.Ticker(symbol, session=session)
-            period = f"{years}y"
-            hist = ticker.history(period=period)
-            
-            if hist.empty:
-                print(f"No data found for symbol: {symbol}")
-                return pd.DataFrame()
-            
-            print(f"Fetched {len(hist)} records for {symbol} ({years} years)")
-            return hist
-        except Exception as e:
-            print(f"Error fetching data for {symbol}: {e}")
-            return pd.DataFrame()
+        return self.yahoo_client.fetch_historical_data(symbol, years)
     
     
     def initialize_database(self, years: int = 2):
@@ -113,5 +86,6 @@ class DatabaseInitializer:
         print("\n✅ Database initialization completed!")
     
     def close(self):
-        """Close database connection."""
+        """Close database connection and yahoo client."""
         self.market_data.close()
+        self.yahoo_client.close()

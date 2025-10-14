@@ -7,17 +7,16 @@ Handles drawdown analysis for market data.
 
 from typing import Dict
 
-from market_data import MarketData
+from common.base_analyzer import BaseMarketAnalyzer
 
 
-class MarketAnalyzer:
+class MarketAnalyzer(BaseMarketAnalyzer):
     """Handles market data analysis."""
-    
-    def __init__(self, db_path: str):
-        self.market_data = MarketData(db_path)
     
     def calculate_drawdowns(self) -> Dict[str, Dict[str, float]]:
         """Calculate drawdown for each product in the database."""
+        self.ensure_connection()
+        
         # Get all products
         products = self.market_data.get_all_products()
         
@@ -44,11 +43,13 @@ class MarketAnalyzer:
         
         return drawdowns
     
+    def analyze(self):
+        """Implementation of abstract analyze method."""
+        return self.analyze_market_data()
+    
     def analyze_market_data(self):
         """Analyze market data and display drawdown information."""
         print("Analyzing market data...")
-        
-        self.market_data.connect_db()
         
         drawdowns = self.calculate_drawdowns()
         
@@ -80,10 +81,6 @@ class MarketAnalyzer:
         print(f"Minimum drawdown: {min_drawdown:.2f}%")
         
         print("\n✅ Market analysis completed!")
-    
-    def close(self):
-        """Close database connection."""
-        self.market_data.close()
 
 
 # CLI functionality has been moved to main.py
