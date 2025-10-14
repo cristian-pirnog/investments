@@ -37,6 +37,7 @@ init-5y = "python investments/main.py init 5"
 update = "python investments/main.py update"
 analyse-drawdown = "python investments/main.py analyse drawdown"
 analyse-covmat = "python investments/main.py analyse covmat"
+analyse-corr = "python investments/main.py analyse corr"
 install = "pixi install"
 
 [build-system]

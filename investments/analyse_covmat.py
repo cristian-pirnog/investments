@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Analyse Covariance Matrix Command Module
+Market Statistics Analysis Module
 
-Handles covariance matrix analysis and visualization for market data.
+Handles covariance and correlation matrix analysis and visualization for market data.
 """
 
 import pandas as pd
@@ -14,8 +14,8 @@ from pathlib import Path
 from market_data import MarketData
 
 
-class MarketCovarianceAnalyzer:
-    """Handles covariance matrix analysis of market data."""
+class MarketStatistics:
+    """Handles covariance and correlation matrix analysis of market data."""
     
     def __init__(self, db_path: str):
         self.market_data = MarketData(db_path)
@@ -42,28 +42,56 @@ class MarketCovarianceAnalyzer:
         print(f"Calculated {cov_matrix.shape[0]}x{cov_matrix.shape[1]} covariance matrix")
         return cov_matrix
     
-    def plot_covariance_heatmap(self, cov_matrix: pd.DataFrame, days: int):
-        """Plot the covariance matrix as a heatmap."""
-        if cov_matrix.empty:
+    def calculate_correlation_matrix(self, returns: pd.DataFrame) -> pd.DataFrame:
+        """Calculate the correlation matrix of returns."""
+        if returns.empty:
+            return pd.DataFrame()
+        
+        # Calculate correlation matrix
+        corr_matrix = returns.corr()
+        
+        print(f"Calculated {corr_matrix.shape[0]}x{corr_matrix.shape[1]} correlation matrix")
+        return corr_matrix
+    
+    def plot_matrix_heatmap(self, matrix: pd.DataFrame, matrix_type: str, days: int):
+        """Plot a matrix (covariance or correlation) as a heatmap."""
+        if matrix.empty:
             print("No data to plot")
             return
         
         # Set up the plot
         plt.figure(figsize=(12, 10))
         
+        # Configure heatmap based on matrix type
+        if matrix_type.lower() == 'covariance':
+            cmap = 'RdYlBu_r'
+            center = 0
+            fmt = '.4f'
+            cbar_label = 'Annualized Covariance'
+            title = f'Covariance Matrix of Returns\n(Based on {days} days of data)'
+            filename_suffix = 'covariance'
+        else:  # correlation
+            cmap = 'RdBu_r'
+            center = 0
+            fmt = '.3f'
+            cbar_label = 'Correlation Coefficient'
+            title = f'Correlation Matrix of Returns\n(Based on {days} days of data)'
+            filename_suffix = 'correlation'
+        
         # Create heatmap
         sns.heatmap(
-            cov_matrix,
+            matrix,
             annot=True,
-            cmap='RdYlBu_r',
-            center=0,
+            cmap=cmap,
+            center=center,
             square=True,
-            fmt='.4f',
-            cbar_kws={'label': 'Annualized Covariance'}
+            fmt=fmt,
+            cbar_kws={'label': cbar_label},
+            vmin=-1 if matrix_type.lower() == 'correlation' else None,
+            vmax=1 if matrix_type.lower() == 'correlation' else None
         )
         
-        plt.title(f'Covariance Matrix of Returns\n(Based on {days} days of data)', 
-                  fontsize=16, fontweight='bold')
+        plt.title(title, fontsize=16, fontweight='bold')
         plt.xlabel('Products', fontsize=12)
         plt.ylabel('Products', fontsize=12)
         
@@ -79,16 +107,26 @@ class MarketCovarianceAnalyzer:
         outputs_dir.mkdir(exist_ok=True)
         
         # Save the plot to outputs directory
-        filename = outputs_dir / f'covariance_matrix_{days}days.png'
+        filename = outputs_dir / f'{filename_suffix}_matrix_{days}days.png'
         plt.savefig(filename, dpi=300, bbox_inches='tight')
-        print(f"Covariance matrix heatmap saved as: {filename}")
+        print(f"{matrix_type.capitalize()} matrix heatmap saved as: {filename}")
         
         # Show the plot
         plt.show()
     
-    def analyze_covariance(self, days: int = 252):
-        """Analyze covariance matrix and create heatmap."""
-        print(f"Analyzing covariance matrix for the last {days} days...")
+    def analyze_statistics(self, days: int = 252, include_covariance: bool = True, include_correlation: bool = True):
+        """Analyze covariance and/or correlation matrices and create heatmaps."""
+        if not include_covariance and not include_correlation:
+            print("Error: At least one of covariance or correlation must be included")
+            return
+            
+        analysis_types = []
+        if include_covariance:
+            analysis_types.append("covariance")
+        if include_correlation:
+            analysis_types.append("correlation")
+            
+        print(f"Analyzing {' and '.join(analysis_types)} {'matrix' if len(analysis_types) == 1 else 'matrices'} for the last {days} days...")
         
         self.market_data.connect_db()
         
@@ -102,22 +140,53 @@ class MarketCovarianceAnalyzer:
         if returns.empty:
             return
         
-        # Calculate covariance matrix
-        cov_matrix = self.calculate_covariance_matrix(returns)
-        if cov_matrix.empty:
-            return
+        # Calculate and analyze covariance matrix if requested
+        if include_covariance:
+            cov_matrix = self.calculate_covariance_matrix(returns)
+            if not cov_matrix.empty:
+                # Display covariance summary statistics
+                print("\n=== Covariance Matrix Summary ===")
+                print(f"Products analyzed: {', '.join(cov_matrix.columns)}")
+                upper_triangle_cov = cov_matrix.values[np.triu_indices_from(cov_matrix.values, k=1)]
+                print(f"Average covariance: {upper_triangle_cov.mean():.6f}")
+                print(f"Maximum covariance: {upper_triangle_cov.max():.6f}")
+                print(f"Minimum covariance: {upper_triangle_cov.min():.6f}")
+                
+                # Plot covariance heatmap
+                self.plot_matrix_heatmap(cov_matrix, 'covariance', days)
         
-        # Display summary statistics
-        print("\n=== Covariance Matrix Summary ===")
-        print(f"Products analyzed: {', '.join(cov_matrix.columns)}")
-        print(f"Average covariance: {cov_matrix.values[np.triu_indices_from(cov_matrix.values, k=1)].mean():.6f}")
-        print(f"Maximum covariance: {cov_matrix.values[np.triu_indices_from(cov_matrix.values, k=1)].max():.6f}")
-        print(f"Minimum covariance: {cov_matrix.values[np.triu_indices_from(cov_matrix.values, k=1)].min():.6f}")
+        # Calculate and analyze correlation matrix if requested
+        if include_correlation:
+            corr_matrix = self.calculate_correlation_matrix(returns)
+            if not corr_matrix.empty:
+                # Display correlation summary statistics
+                print("\n=== Correlation Matrix Summary ===")
+                print(f"Products analyzed: {', '.join(corr_matrix.columns)}")
+                upper_triangle_corr = corr_matrix.values[np.triu_indices_from(corr_matrix.values, k=1)]
+                print(f"Average correlation: {upper_triangle_corr.mean():.6f}")
+                print(f"Maximum correlation: {upper_triangle_corr.max():.6f}")
+                print(f"Minimum correlation: {upper_triangle_corr.min():.6f}")
+                
+                # Identify strongest positive and negative correlations
+                max_corr_idx = np.unravel_index(np.argmax(np.triu(corr_matrix.values, k=1)), corr_matrix.shape)
+                min_corr_idx = np.unravel_index(np.argmin(np.triu(corr_matrix.values, k=1)), corr_matrix.shape)
+                
+                if max_corr_idx[0] != max_corr_idx[1]:  # Ensure it's not diagonal
+                    max_pair = (corr_matrix.index[max_corr_idx[0]], corr_matrix.columns[max_corr_idx[1]])
+                    print(f"Strongest positive correlation: {max_pair[0]} - {max_pair[1]} ({upper_triangle_corr.max():.3f})")
+                
+                if min_corr_idx[0] != min_corr_idx[1]:  # Ensure it's not diagonal
+                    min_pair = (corr_matrix.index[min_corr_idx[0]], corr_matrix.columns[min_corr_idx[1]])
+                    print(f"Strongest negative correlation: {min_pair[0]} - {min_pair[1]} ({upper_triangle_corr.min():.3f})")
+                
+                # Plot correlation heatmap
+                self.plot_matrix_heatmap(corr_matrix, 'correlation', days)
         
-        # Plot heatmap
-        self.plot_covariance_heatmap(cov_matrix, days)
-        
-        print("\n✅ Covariance analysis completed!")
+        print(f"\n✅ {' and '.join([t.capitalize() for t in analysis_types])} analysis completed!")
+    
+    def analyze_covariance(self, days: int = 252):
+        """Analyze covariance matrix only (for backward compatibility)."""
+        self.analyze_statistics(days, include_covariance=True, include_correlation=False)
     
     def close(self):
         """Close database connection."""
@@ -125,4 +194,4 @@ class MarketCovarianceAnalyzer:
 
 
 # CLI functionality has been moved to main.py
-# This module now only exports the MarketCovarianceAnalyzer class
+# This module now only exports the MarketStatistics class

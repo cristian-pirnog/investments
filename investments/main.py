@@ -5,7 +5,7 @@ Market Watcher CLI
 A command-line interface for managing market data with the following commands:
 - init: Initialize the database with historical data
 - update: Update the database with latest market data
-- analyse: Analyze market data with sub-commands (drawdown, covmat)
+- analyse: Analyze market data with sub-commands (drawdown, covmat, corr)
 """
 
 import click
@@ -15,7 +15,7 @@ from pathlib import Path
 from init_db import DatabaseInitializer
 from update import MarketUpdater
 from analyse_drawdown import MarketAnalyzer
-from analyse_covmat import MarketCovarianceAnalyzer
+from analyse_covmat import MarketStatistics
 
 
 def _curr_dir() -> Path:
@@ -93,9 +93,25 @@ def drawdown(db_path):
 @click.option('--days', default=252, help='Number of days to analyze (default: 252 trading days = 1 year)')
 def covmat(db_path, days):
     """Calculate and plot covariance matrix of returns."""
-    analyzer = MarketCovarianceAnalyzer(db_path)
+    analyzer = MarketStatistics(db_path)
     try:
-        analyzer.analyze_covariance(days)
+        analyzer.analyze_statistics(days, include_covariance=True, include_correlation=False)
+    except KeyboardInterrupt:
+        print("\n⚠️  Process interrupted by user")
+    except Exception as e:
+        print(f"❌ An error occurred: {e}")
+    finally:
+        analyzer.close()
+
+
+@analyse.command()
+@click.option('--db-path', default=market_data_db, help='Path to the SQLite database file')
+@click.option('--days', default=252, help='Number of days to analyze (default: 252 trading days = 1 year)')
+def corr(db_path, days):
+    """Calculate and plot correlation matrix of returns."""
+    analyzer = MarketStatistics(db_path)
+    try:
+        analyzer.analyze_statistics(days, include_covariance=False, include_correlation=True)
     except KeyboardInterrupt:
         print("\n⚠️  Process interrupted by user")
     except Exception as e:

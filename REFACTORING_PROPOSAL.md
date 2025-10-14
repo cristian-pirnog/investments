@@ -34,7 +34,7 @@ def get_products_from_file(self): # 13 lines
 
 ### 3. Database Connection Management (MEDIUM PRIORITY)
 **Problem**: Multiple analyzer classes manage database connections identically
-- `MarketAnalyzer`, `MarketCovarianceAnalyzer` have repeated patterns
+- `MarketAnalyzer`, `MarketStatistics` have repeated patterns
 
 **Solution**: Created `BaseMarketAnalyzer` in `common/base_analyzer.py`
 - Provides context manager support (`with` statement)
