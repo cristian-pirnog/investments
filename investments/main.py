@@ -5,7 +5,7 @@ Market Watcher CLI
 A command-line interface for managing market data with the following commands:
 - init: Initialize the database with historical data
 - update: Update the database with latest market data
-- analyse: Analyze market data with sub-commands (drawdown, covmat, corr)
+- analyse: Analyze market data with sub-commands (performance, covmat, corr)
 """
 
 import click
@@ -13,7 +13,7 @@ import click
 # Import core classes from command modules
 from init_db import DatabaseInitializer
 from update import MarketUpdater
-from analyse_drawdown import MarketAnalyzer
+from analyse_performance import MarketAnalyzer
 from analyse_covmat import MarketStatistics
 
 # Import CLI utilities
@@ -55,10 +55,11 @@ def update(db_path, products_file):
 
 @analyse.command()
 @db_path_option()
-def drawdown(db_path):
-    """Calculate drawdown analysis for each product."""
+@click.option('--years', default=None, type=int, help='Limit analysis to last N years (default: all historical data)')
+def performance(db_path, years):
+    """Calculate performance analysis including drawdown and recovery for each product."""
     with CLIContextManager(MarketAnalyzer, db_path) as analyzer:
-        analyzer.analyze_market_data()
+        analyzer.analyze_market_data(years=years)
 
 
 @analyse.command()

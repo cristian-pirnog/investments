@@ -7,9 +7,10 @@ A command-line tool for managing and analyzing market data from Yahoo Finance wi
 - **Three main commands via CLI:**
   - `init`: Initialize database with specified years of historical data
   - `update`: Update database with latest market data for existing and new products
-  - `analyse`: Analyze market data with two sub-commands:
-    - `drawdown`: Calculate and display drawdown analysis for all products
+  - `analyse`: Analyze market data with three sub-commands:
+    - `performance`: Calculate and display performance analysis including drawdown and recovery for all products
     - `covmat`: Calculate covariance matrix of returns and plot as heatmap
+    - `corr`: Calculate correlation matrix of returns and plot as heatmap
 - Fetches data from Yahoo Finance API
 - Reads product symbols from a configurable file (`resources/products.txt`)
 - Stores data in SQLite with the following schema:
@@ -64,15 +65,28 @@ pixi run update
 
 ### Analyze Market Data
 
-The analyze command has two sub-commands:
+The analyze command has three sub-commands:
 
-#### Drawdown Analysis
+#### Performance Analysis
 ```bash
-pixi run analyse-drawdown
+pixi run analyse-performance
 ```
-- Calculates drawdown for each product (difference between highest and latest closing price)
-- Displays results sorted by drawdown percentage
-- Shows summary statistics
+- Calculates performance metrics for each product including:
+  - Peak price (highest historical close)
+  - Current price (latest close)
+  - Lowest price after peak
+  - Drawdown % (decline from peak to current)
+  - Recovery % (recovery from lowest to current)
+- Displays results in a formatted table sorted by drawdown percentage
+- Shows summary statistics including average drawdown and recovery
+- Default: analyzes all historical data
+
+Limit analysis to a specific time period:
+```bash
+pixi run analyse-performance-1y                      # Last 1 year
+pixi run python investments/main.py analyse performance --years 2  # Last 2 years
+pixi run python investments/main.py analyse performance --years 5  # Last 5 years
+```
 
 #### Covariance Matrix Analysis
 ```bash
@@ -84,15 +98,27 @@ pixi run analyse-covmat
 - Shows summary statistics of covariances
 - Default: analyzes 252 days (1 trading year)
 
+#### Correlation Matrix Analysis
+```bash
+pixi run analyse-corr
+```
+- Calculates correlation matrix of returns for all products
+- Creates and displays a heatmap visualization
+- Saves the heatmap as a PNG file in the `outputs/` directory
+- Shows summary statistics of correlations
+- Default: analyzes 252 days (1 trading year)
+
 ### Direct Python Usage
 You can also run commands directly:
 ```bash
-pixi run python investments/main.py init 2              # Initialize with 2 years
-pixi run python investments/main.py init 5              # Initialize with 5 years
+pixi run python investments/main.py init 2                        # Initialize with 2 years
+pixi run python investments/main.py init 5                        # Initialize with 5 years
 pixi run python investments/main.py update
-pixi run python investments/main.py analyse drawdown
+pixi run python investments/main.py analyse performance           # All historical data
+pixi run python investments/main.py analyse performance --years 1 # Last 1 year
 pixi run python investments/main.py analyse covmat
-pixi run python investments/main.py analyse covmat --days 500  # Custom number of days
+pixi run python investments/main.py analyse covmat --days 500     # Custom number of days
+pixi run python investments/main.py analyse corr
 ```
 
 ### Command Options
@@ -100,7 +126,8 @@ All commands support custom database and products file paths:
 ```bash
 pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt 3
 pixi run python investments/main.py update --db-path custom.db --products-file my_products.txt
-pixi run python investments/main.py analyse drawdown --db-path custom.db
+pixi run python investments/main.py analyse performance --db-path custom.db
+pixi run python investments/main.py analyse performance --db-path custom.db --years 2
 pixi run python investments/main.py analyse covmat --db-path custom.db --days 100
 ```
 
@@ -145,6 +172,7 @@ This project includes the following key dependencies:
 - **matplotlib**: Plotting library for visualizations
 - **seaborn**: Statistical data visualization (for heatmaps)
 - **numpy**: Numerical computing
+- **tabulate**: Pretty-print tabular data
 - **curl-cffi**: HTTP client library with modern TLS support
 - **sqlite3**: Database (built into Python)
 
@@ -191,25 +219,31 @@ Added 5 new records for AAPL
 ✅ Market data update completed!
 ```
 
-### Analyse Drawdown Command
+### Analyse Performance Command
 ```bash
-$ pixi run analyse-drawdown
-Analyzing market data...
+$ pixi run analyse-performance
+Analyzing market performance (all historical data)...
 
-=== Drawdown Analysis ===
-Product    Highest Close   Latest Close    Drawdown $      Drawdown %     
---------------------------------------------------------------------------------
-TSLA       $414.50         $248.98         $165.52         39.94%
-NFLX       $700.99         $462.95         $238.04         33.95%
-META       $542.81         $368.42         $174.39         32.13%
-AAPL       $237.49         $225.77         $11.72          4.94%
+=== Performance Analysis ===
+╭───────────┬──────────┬────────────┬────────────┬──────────────┬──────────────╮
+│ Product   │ Peak $   │ Latest $   │ Lowest $   │ Drawdown %   │ Recovery %   │
+├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
+│ TSLA      │ $479.86  │ $439.31    │ $221.86    │ 8.45%        │ 98.01%       │
+├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
+│ NVDA      │ $192.57  │ $183.22    │ $179.83    │ 4.86%        │ 1.89%        │
+├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
+│ META      │ $789.47  │ $716.92    │ $705.30    │ 9.19%        │ 1.65%        │
+├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
+│ AAPL      │ $237.49  │ $225.77    │ $218.45    │ 4.94%        │ 3.35%        │
+╰───────────┴──────────┴────────────┴────────────┴──────────────┴──────────────╯
 
 === Summary ===
-Total products analyzed: 10
-Average drawdown: 18.45%
-Maximum drawdown: 39.94%
-Minimum drawdown: 4.94%
-✅ Market analysis completed!
+Total products analyzed: 21
+Average drawdown: 5.45%
+Maximum drawdown: 34.27%
+Minimum drawdown: 0.28%
+Average recovery: 9.81%
+✅ Performance analysis completed!
 ```
 
 ### Analyse Covariance Matrix Command

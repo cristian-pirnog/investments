@@ -48,35 +48,92 @@ class MarketData:
         cursor.execute("SELECT DISTINCT productId FROM market_data")
         return [row[0] for row in cursor.fetchall()]
     
-    def get_product_statistics(self, product: str) -> Dict[str, float]:
+    def get_product_statistics(self, product: str, years: int = None) -> Dict[str, float]:
         """Get statistical data for a specific product.
         
         Args:
             product: Product symbol (e.g., 'AAPL')
+            years: Optional number of years to limit the analysis to
             
         Returns:
-            Dictionary containing highest_close and latest_close prices
+            Dictionary containing highest_close, latest_close, lowest_after_peak, and peak_date
         """
         cursor = self.conn.cursor()
-        cursor.execute("""
+        
+        # Calculate the start date if years parameter is provided
+        date_filter = ""
+        params_base = [product]
+        
+        if years:
+            # Get the latest date first
+            cursor.execute("SELECT MAX(date) FROM market_data WHERE productId = ?", (product,))
+            latest_date_result = cursor.fetchone()
+            if latest_date_result and latest_date_result[0]:
+                from datetime import datetime, timedelta
+                latest_date = datetime.strptime(latest_date_result[0], '%Y-%m-%d')
+                start_date = latest_date - timedelta(days=years * 365)
+                date_filter = " AND date >= ?"
+                params_base.append(start_date.strftime('%Y-%m-%d'))
+        
+        # First, get the highest close and latest close
+        query = f"""
             SELECT 
                 MAX(closeBidPrice) as highest_close,
                 (SELECT closeBidPrice 
                  FROM market_data 
-                 WHERE productId = ? 
+                 WHERE productId = ?{date_filter}
                  ORDER BY date DESC 
                  LIMIT 1) as latest_close
             FROM market_data 
-            WHERE productId = ?
-        """, (product, product))
+            WHERE productId = ?{date_filter}
+        """
+        
+        params = [product] + params_base[1:] + [product] + params_base[1:]
+        cursor.execute(query, params)
         
         result = cursor.fetchone()
-        if result and result[0] and result[1]:
+        if not result or not result[0] or not result[1]:
+            return {}
+        
+        highest_close = float(result[0])
+        latest_close = float(result[1])
+        
+        # Get the date when the highest close occurred
+        query = f"""
+            SELECT date 
+            FROM market_data 
+            WHERE productId = ? AND closeBidPrice = ?{date_filter}
+            ORDER BY date ASC
+            LIMIT 1
+        """
+        cursor.execute(query, [product, highest_close] + params_base[1:])
+        
+        peak_date_result = cursor.fetchone()
+        if not peak_date_result:
             return {
-                'highest_close': float(result[0]),
-                'latest_close': float(result[1])
+                'highest_close': highest_close,
+                'latest_close': latest_close
             }
-        return {}
+        
+        peak_date = peak_date_result[0]
+        
+        # Get the lowest close after the peak date
+        query = f"""
+            SELECT MIN(closeBidPrice)
+            FROM market_data 
+            WHERE productId = ? AND date >= ?{date_filter}
+        """
+        cursor.execute(query, [product, peak_date] + params_base[1:])
+        
+        lowest_result = cursor.fetchone()
+        lowest_after_peak = float(lowest_result[0]) if lowest_result and lowest_result[0] else latest_close
+        
+        return {
+            'highest_close': highest_close,
+            'latest_close': latest_close,
+            'lowest_after_peak': lowest_after_peak,
+            'peak_date': peak_date
+        }
     
     def get_price_data_for_period(self, days: int = 252) -> pd.DataFrame:
         """Get market price data for the specified number of days.
