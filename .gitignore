@@ -10,3 +10,5 @@ __pycache__/
 
 # Output files (images, reports, etc.)
 outputs/
+.DS_Store
+resources/

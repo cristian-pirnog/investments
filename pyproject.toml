@@ -33,7 +33,7 @@ yfinance = ">=0.2.54"
 isort = ">=7.0.0,<8"
 
 [tool.pixi.tasks]
-init-5y = "python investments/main.py init 5"
+init = "python investments/main.py init 5"
 update = "python investments/main.py update"
 analyse-drawdown = "python investments/main.py analyse drawdown"
 analyse-covmat = "python investments/main.py analyse covmat"
