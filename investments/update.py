@@ -7,6 +7,7 @@ Handles updating market data with the latest values from Yahoo Finance.
 
 import pandas as pd
 from typing import List
+from datetime import datetime, timedelta
 
 from init_db import DatabaseInitializer
 from market_data import MarketData
@@ -68,6 +69,15 @@ class MarketUpdater:
             
             try:
                 latest_date = self.market_data.get_latest_date_for_product(symbol)
+                
+                # Check if the next fetch date would be in the future
+                # fetch_recent_data adds 1 day to avoid duplicates
+                next_date = datetime.strptime(latest_date, '%Y-%m-%d') + timedelta(days=1)
+                if next_date.date() >= datetime.now().date():
+                    logger.info("✅ Succeeded (already up to date)")
+                    logger.debug(f"\tData is current for {symbol}")
+                    continue
+                
                 recent_data = self.fetch_recent_data(symbol, latest_date)
                 
                 if recent_data.empty:
@@ -97,32 +107,28 @@ class MarketUpdater:
             
             total_new = len(new_products)
             for i, symbol in enumerate(sorted(new_products), 1):
-                logger.info(f"\tProcessing {i}/{total_new}: {symbol}")
+                logger.info(f"Processing {i}/{total_new}: {symbol}...")
                 
                 try:
                     historical_data = initializer.fetch_historical_data(symbol)
                     
                     if historical_data.empty:
                         self.failed_products.append(symbol)
-                        logger.error("❌ Failed")
+                        logger.info("❌ Failed")
                         continue
                     
                     records_added = self.market_data.insert_market_data(symbol, historical_data)
                     
                     if records_added > 0:
-                        if not self.verbose:
-                            logger.info("✅ Succeeded")
+                        logger.info("✅ Succeeded")
                     else:
                         self.failed_products.append(symbol)
-                        if not self.verbose:
-                            logger.error("❌ Failed")
+                        logger.info("❌ Failed")
                             
                 except Exception as e:
                     self.failed_products.append(symbol)
-                    if self.verbose:
-                        logger.error(f"Error adding {symbol}:\n\t\t{e}")
-                    else:
-                        logger.info("❌ Failed")
+                    logger.info("❌ Failed")
+                    logger.debug(f"\tError adding {symbol}:\n\t\t{e}")
         
         # Print failed products if any
         if self.failed_products:
