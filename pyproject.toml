@@ -40,6 +40,10 @@ analyse-performance = "python investments/main.py analyse performance"
 analyse-performance-1y = "python investments/main.py analyse performance --years 1"
 analyse-covmat = "python investments/main.py analyse covmat"
 analyse-corr = "python investments/main.py analyse corr"
+plot = "python investments/main.py plot"
+plot-1y = "python investments/main.py plot --period 1y"
+plot-6m = "python investments/main.py plot --period 6m"
+plot-90d = "python investments/main.py plot --period 90d"
 install = "pixi install"
 
 [build-system]

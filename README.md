@@ -4,9 +4,10 @@ A command-line tool for managing and analyzing market data from Yahoo Finance wi
 
 ## Features
 
-- **Three main commands via CLI:**
+- **Four main commands via CLI:**
   - `init`: Initialize database with specified years of historical data
   - `update`: Update database with latest market data for existing and new products
+  - `plot`: Plot price history for a specific product
   - `analyse`: Analyze market data with three sub-commands:
     - `performance`: Calculate and display performance analysis including drawdown and recovery for all products
     - `covmat`: Calculate covariance matrix of returns and plot as heatmap
@@ -63,6 +64,62 @@ pixi run update
 - Adds historical data for any new products found in `products.txt`
 - Only fetches data newer than what's already stored
 
+### Plot Product Prices
+```bash
+pixi run plot              # Interactive: Select from list of available products
+pixi run plot AAPL         # Direct: Plot specific product by symbol
+pixi run plot-1y           # Interactive selection for last 1 year
+pixi run plot-6m           # Interactive selection for last 6 months
+pixi run plot-90d          # Interactive selection for last 90 days
+```
+- Displays an interactive plot of historical price data for a product
+- Shows closing price trend over time with visual markers:
+  - Green triangle (▲) for peak price
+  - Red triangle (▼) for lowest price after peak
+  - Yellow circle (●) for latest/current price
+- Includes a performance metrics box showing:
+  - Peak price, latest price, and lowest price
+  - Drawdown percentage (decline from peak)
+  - Recovery percentage (recovery from lowest point)
+- Includes volume chart with color-coded bars (green for up days, red for down days)
+- If no product is specified, displays a list of available products for selection
+- Select by product name or index number from the list
+- Default: plots all historical data
+
+Limit plot to a specific time period using the `--period` option:
+```bash
+pixi run python investments/main.py plot TSLA --period 1y   # Last 1 year
+pixi run python investments/main.py plot NVDA --period 6m   # Last 6 months
+pixi run python investments/main.py plot META --period 90d  # Last 90 days
+pixi run python investments/main.py plot GOOG --period 2y   # Last 2 years
+```
+
+Period format: `<number><suffix>` where suffix is:
+- `y` for years (e.g., `1y`, `2y`, `5y`)
+- `m` for months (e.g., `6m`, `12m`)
+- `d` for days (e.g., `30d`, `90d`, `180d`)
+
+Example with direct product specification:
+```bash
+pixi run python investments/main.py plot TSLA
+```
+
+Example with interactive selection:
+```bash
+$ pixi run plot
+=== Available Products ===
+  1. AAPL
+  2. GOOGL
+  3. MSFT
+  4. TSLA
+  ...
+
+Select a product (by number or name, 'q' to quit): 4
+Fetching price data for TSLA...
+Plotting 521 data points from 2023-10-12 to 2025-10-12
+Displaying plot... (close the plot window to continue)
+```
+
 ### Analyze Market Data
 
 The analyze command has three sub-commands:
@@ -111,13 +168,18 @@ pixi run analyse-corr
 ### Direct Python Usage
 You can also run commands directly:
 ```bash
-pixi run python investments/main.py init 2                        # Initialize with 2 years
-pixi run python investments/main.py init 5                        # Initialize with 5 years
+pixi run python investments/main.py init 2                          # Initialize with 2 years
+pixi run python investments/main.py init 5                          # Initialize with 5 years
 pixi run python investments/main.py update
-pixi run python investments/main.py analyse performance           # All historical data
-pixi run python investments/main.py analyse performance --years 1 # Last 1 year
+pixi run python investments/main.py plot                            # Interactive product selection (all time)
+pixi run python investments/main.py plot TSLA                       # Plot specific product (all time)
+pixi run python investments/main.py plot TSLA --period 1y           # Plot last 1 year
+pixi run python investments/main.py plot NVDA --period 6m           # Plot last 6 months
+pixi run python investments/main.py plot META --period 90d          # Plot last 90 days
+pixi run python investments/main.py analyse performance             # All historical data
+pixi run python investments/main.py analyse performance --years 1   # Last 1 year
 pixi run python investments/main.py analyse covmat
-pixi run python investments/main.py analyse covmat --days 500     # Custom number of days
+pixi run python investments/main.py analyse covmat --days 500       # Custom number of days
 pixi run python investments/main.py analyse corr
 ```
 
@@ -126,6 +188,8 @@ All commands support custom database and products file paths:
 ```bash
 pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt 3
 pixi run python investments/main.py update --db-path custom.db --products-file my_products.txt
+pixi run python investments/main.py plot --db-path custom.db AAPL
+pixi run python investments/main.py plot --db-path custom.db --period 1y TSLA
 pixi run python investments/main.py analyse performance --db-path custom.db
 pixi run python investments/main.py analyse performance --db-path custom.db --years 2
 pixi run python investments/main.py analyse covmat --db-path custom.db --days 100
@@ -140,12 +204,18 @@ market-watcher/
 ├── investments/              # Python source code
 │   ├── __init__.py          # Package initialization
 │   ├── main.py              # Main CLI entry point
-│   ├── init_cmd.py          # Database initialization command
-│   ├── update_cmd.py        # Data update command
-│   ├── analyse_drawdown_cmd.py  # Drawdown analysis command
-│   ├── analyse_covmat_cmd.py    # Covariance matrix analysis command
+│   ├── init_db.py           # Database initialization command
+│   ├── update.py            # Data update command
+│   ├── analyse_performance.py  # Performance analysis command
+│   ├── analyse_covmat.py    # Covariance matrix analysis command
+│   ├── plot_prices.py       # Price plotting command
 │   ├── market_data.py       # Core database operations class
-│   └── init_db.py           # Database initialization utilities
+│   └── common/              # Common utilities
+│       ├── cli_utils.py     # CLI helper functions
+│       ├── error_handling.py # Error handling utilities
+│       ├── file_utils.py    # File operations
+│       ├── logging_utils.py # Logging configuration
+│       └── yahoo_finance_utils.py # Yahoo Finance API client
 ├── resources/               # Configuration and resource files
 │   └── products.txt         # Stock symbols list (one per line)
 ├── outputs/                 # Generated output files (git-ignored)

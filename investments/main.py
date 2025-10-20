@@ -6,6 +6,7 @@ A command-line interface for managing market data with the following commands:
 - init: Initialize the database with historical data
 - update: Update the database with latest market data
 - analyse: Analyze market data with sub-commands (performance, covmat, corr)
+- plot: Plot price history for a product
 """
 
 import click
@@ -15,6 +16,7 @@ from init_db import DatabaseInitializer
 from update import MarketUpdater
 from analyse_performance import MarketAnalyzer
 from analyse_covmat import MarketStatistics
+from plot_prices import plot_prices_cmd
 
 # Import CLI utilities
 from common.cli_utils import db_path_option, common_db_options
@@ -93,6 +95,19 @@ def corr(db_path, days):
     """Calculate and plot correlation matrix of returns."""
     with CLIContextManager(MarketStatistics, db_path) as analyzer:
         analyzer.analyze_statistics(days, include_covariance=False, include_correlation=True)
+
+
+@cli.command()
+@db_path_option()
+@click.option('--period', default=None, type=str, help='Limit plot to period (e.g., 1y, 6m, 90d). Default: all historical data')
+@click.argument('product', required=False)
+def plot(db_path, period, product):
+    """Plot price history for a product.
+    
+    PRODUCT: Optional product symbol (e.g., AAPL, TSLA).
+             If not provided, you'll be prompted to select from available products.
+    """
+    plot_prices_cmd(product, db_path, period)
 
 
 if __name__ == "__main__":

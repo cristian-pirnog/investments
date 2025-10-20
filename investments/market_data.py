@@ -52,30 +52,58 @@ class MarketData:
         cursor.execute("SELECT DISTINCT productId FROM market_data")
         return [row[0] for row in cursor.fetchall()]
     
-    def get_product_statistics(self, product: str, years: int = None) -> Dict[str, float]:
+    def get_product_price_history(self, product: str, days: int = None) -> pd.DataFrame:
+        """Get historical price data for a specific product.
+        
+        Args:
+            product: Product symbol (e.g., 'AAPL')
+            days: Optional number of days to limit the data to
+            
+        Returns:
+            DataFrame with columns: date, closeBidPrice, openBidPrice, volume
+        """
+        # Build the date filter if days is specified
+        date_filter = ""
+        if days:
+            cutoff_date = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
+            date_filter = f"AND date >= '{cutoff_date}'"
+        
+        query = f"""
+            SELECT date, closeBidPrice as close, openBidPrice as open, volume
+            FROM market_data
+            WHERE productId = ?
+            {date_filter}
+            ORDER BY date ASC
+        """
+        df = pd.read_sql_query(query, self.conn, params=(product,))
+        if not df.empty:
+            df['date'] = pd.to_datetime(df['date'])
+        return df
+    
+    def get_product_statistics(self, product: str, days: int = None) -> Dict[str, float]:
         """Get statistical data for a specific product.
         
         Args:
             product: Product symbol (e.g., 'AAPL')
-            years: Optional number of years to limit the analysis to
+            days: Optional number of days to limit the analysis to
             
         Returns:
             Dictionary containing highest_close, latest_close, lowest_after_peak, and peak_date
         """
         cursor = self.conn.cursor()
         
-        # Calculate the start date if years parameter is provided
+        # Calculate the start date if days parameter is provided
         date_filter = ""
         params_base = [product]
         
-        if years:
+        if days:
             # Get the latest date first
             cursor.execute("SELECT MAX(date) FROM market_data WHERE productId = ?", (product,))
             latest_date_result = cursor.fetchone()
             if latest_date_result and latest_date_result[0]:
                 from datetime import datetime, timedelta
                 latest_date = datetime.strptime(latest_date_result[0], '%Y-%m-%d')
-                start_date = latest_date - timedelta(days=years * 365)
+                start_date = latest_date - timedelta(days=days)
                 date_filter = " AND date >= ?"
                 params_base.append(start_date.strftime('%Y-%m-%d'))
         
