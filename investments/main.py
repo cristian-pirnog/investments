@@ -51,13 +51,16 @@ def analyse():
 @cli.command()
 @common_db_options()
 @click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
-@click.argument('years', type=int)
-def init(db_path, products_file, verbose, years):
-    """Initialize the market data database with historical data.
-    
-    YEARS: Number of years of historical data to fetch (e.g., 1, 2, 5)
-    """
+@period_option(default='5y', help_text='Period of historical data to fetch (e.g., 1y, 2y, 5y). Default: 5y')
+def init(db_path, products_file, verbose, period):
+    """Initialize the market data database with historical data."""
     setup_logging(verbose)
+    
+    # Convert period (days) to years for the initializer
+    # Round up to ensure at least 1 year for sub-year periods
+    days, description = period
+    years = max(1, (days + 364) // 365) if days else 5
+    
     with CLIContextManager(DatabaseInitializer, db_path, products_file) as initializer:
         initializer.initialize_database(years=years, verbose=verbose)
 

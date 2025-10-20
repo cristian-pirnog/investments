@@ -5,7 +5,7 @@ A command-line tool for managing and analyzing market data from Yahoo Finance wi
 ## Features
 
 - **Four main commands via CLI:**
-  - `init`: Initialize database with specified years of historical data
+  - `init`: Initialize database with historical data (default: 5 years)
   - `update`: Update database with latest market data for existing and new products
   - `plot`: Plot price history for a specific product
   - `analyse`: Analyze market data with three sub-commands:
@@ -43,17 +43,20 @@ The Market Watcher CLI provides three main commands:
 
 ### Initialize Database
 ```bash
-pixi run init-2y  # Initialize with 2 years of data
-pixi run init-5y  # Initialize with 5 years of data
+pixi run init      # Initialize with 5 years of data (default)
+pixi run init-1y   # Initialize with 1 year of data
+pixi run init-2y   # Initialize with 2 years of data
 ```
 - Creates the SQLite database and table structure
-- Fetches specified years of historical data for all products in `products.txt`
+- Fetches historical data for all products in `products.txt`
 - Stores the data in the database
+- Default: 5 years of historical data
 
-You can also specify custom years:
+You can also specify custom periods:
 ```bash
-pixi run python main.py init 3  # 3 years of data
-pixi run python main.py init 10 # 10 years of data
+pixi run python investments/main.py init --period 3y   # 3 years of data
+pixi run python investments/main.py init --period 10y  # 10 years of data
+pixi run python investments/main.py init --period 6m   # 6 months of data
 ```
 
 ### Update Market Data
@@ -180,8 +183,8 @@ pixi run analyse-corr
 ### Direct Python Usage
 You can also run commands directly:
 ```bash
-pixi run python investments/main.py init 2                          # Initialize with 2 years
-pixi run python investments/main.py init 5                          # Initialize with 5 years
+pixi run python investments/main.py init                            # Initialize with 5 years (default)
+pixi run python investments/main.py init --period 2y                # Initialize with 2 years
 pixi run python investments/main.py update
 pixi run python investments/main.py cleanup                         # Remove products not in products.txt
 pixi run python investments/main.py plot                            # Interactive product selection (all time)
@@ -199,7 +202,7 @@ pixi run python investments/main.py analyse corr
 ### Command Options
 All commands support custom database and products file paths:
 ```bash
-pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt 3
+pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt --period 3y
 pixi run python investments/main.py update --db-path custom.db --products-file my_products.txt
 pixi run python investments/main.py cleanup --db-path custom.db --products-file my_products.txt
 pixi run python investments/main.py plot --db-path custom.db AAPL

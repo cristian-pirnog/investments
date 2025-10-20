@@ -75,11 +75,16 @@ def products_file_option(help_text: str = 'Path to the products file'):
     return click.option('--products-file', default=DEFAULT_PRODUCTS_FILE, help=help_text)
 
 
-def period_option(help_text: str = 'Limit to period (e.g., 1y, 6m, 90d). Default: all historical data'):
-    """Decorator for adding --period option to commands with automatic parsing."""
+def period_option(default: str = None, help_text: str = 'Limit to period (e.g., 1y, 6m, 90d). Default: all historical data'):
+    """Decorator for adding --period option to commands with automatic parsing.
+    
+    Args:
+        default: Default period string (e.g., '5y'). If None, no default is used.
+        help_text: Help text for the option
+    """
     return click.option(
         '--period',
-        default=None,
+        default=default,
         type=str,
         callback=parse_period,
         help=help_text
