@@ -19,9 +19,11 @@ from analyse_covmat import MarketStatistics
 from plot_prices import plot_prices_cmd
 
 # Import CLI utilities
-from common.cli_utils import db_path_option, common_db_options
+from common.cli_utils import db_path_option, common_db_options, period_option
 from common.error_handling import CLIContextManager
 from common.logging_utils import Logger
+
+
 
 
 def setup_logging(verbose: bool = False):
@@ -81,11 +83,14 @@ def cleanup(db_path, products_file):
 
 @analyse.command()
 @db_path_option()
-@click.option('--years', default=None, type=int, help='Limit analysis to last N years (default: all historical data)')
-def performance(db_path, years):
+@period_option()
+def performance(db_path, period):
     """Calculate performance analysis including drawdown and recovery for each product."""
+    # Period is already parsed by the callback in period_option
+    days, description = period
+    
     with CLIContextManager(MarketAnalyzer, db_path) as analyzer:
-        analyzer.analyze_market_data(years=years)
+        analyzer.analyze_market_data(days=days, period_desc=description)
 
 
 @analyse.command()
@@ -108,7 +113,7 @@ def corr(db_path, days):
 
 @cli.command()
 @db_path_option()
-@click.option('--period', default=None, type=str, help='Limit plot to period (e.g., 1y, 6m, 90d). Default: all historical data')
+@period_option()
 @click.argument('product', required=False)
 def plot(db_path, period, product):
     """Plot price history for a product.
@@ -116,7 +121,10 @@ def plot(db_path, period, product):
     PRODUCT: Optional product symbol (e.g., AAPL, TSLA).
              If not provided, you'll be prompted to select from available products.
     """
-    plot_prices_cmd(product, db_path, period)
+    # Period is already parsed by the callback in period_option
+    period_days, period_desc = period
+    
+    plot_prices_cmd(product, db_path, period_days, period_desc)
 
 
 if __name__ == "__main__":

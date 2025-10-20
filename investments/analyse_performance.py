@@ -17,11 +17,11 @@ logger = get_logger()
 class MarketAnalyzer(BaseMarketAnalyzer):
     """Handles market data performance analysis."""
     
-    def calculate_drawdowns(self, years: int = None) -> Dict[str, Dict[str, float]]:
+    def calculate_drawdowns(self, days: int = None) -> Dict[str, Dict[str, float]]:
         """Calculate drawdown and recovery for each product in the database.
         
         Args:
-            years: Optional number of years to limit the analysis to
+            days: Optional number of days to limit the analysis to
         """
         self.ensure_connection()
         
@@ -29,9 +29,6 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         products = self.market_data.get_all_products()
         
         drawdowns = {}
-        
-        # Convert years to days if specified
-        days = years * 365 if years else None
         
         for product in products:
             # Get product statistics
@@ -66,18 +63,19 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         """Implementation of abstract analyze method."""
         return self.analyze_market_data()
     
-    def analyze_market_data(self, years: int = None):
+    def analyze_market_data(self, days: int = None, period_desc: str = None):
         """Analyze market data and display performance information.
         
         Args:
-            years: Optional number of years to limit the analysis to
+            days: Optional number of days to limit the analysis to
+            period_desc: Optional human-readable description of the period
         """
-        if years:
-            logger.info(f"Analyzing market performance (last {years} year{'s' if years > 1 else ''})...")
+        if period_desc:
+            logger.info(f"Analyzing market performance ({period_desc})...")
         else:
             logger.info("Analyzing market performance (all historical data)...")
         
-        drawdowns = self.calculate_drawdowns(years=years)
+        drawdowns = self.calculate_drawdowns(days=days)
         
         if not drawdowns:
             logger.warning("No data found for analysis")

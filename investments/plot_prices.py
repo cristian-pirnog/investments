@@ -7,53 +7,13 @@ Handles plotting of price history for products.
 
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
-from typing import Optional, Tuple
+from typing import Optional
 import sys
-import re
 
 from market_data import MarketData
 from common.logging_utils import get_logger
 
 logger = get_logger()
-
-
-def parse_period(period_str: str) -> Tuple[int, str]:
-    """Parse a period string like '1y', '6m', '90d' into days and description.
-    
-    Args:
-        period_str: Period string with format: <number><suffix>
-                   Suffixes: y (years), m (months), d (days)
-    
-    Returns:
-        Tuple of (days, description) where description is a human-readable string
-        
-    Raises:
-        ValueError: If the period string format is invalid
-    """
-    if not period_str:
-        return None, None
-    
-    # Parse the period string
-    match = re.match(r'^(\d+)([ymd])$', period_str.lower())
-    if not match:
-        raise ValueError(f"Invalid period format: '{period_str}'. Use format like '1y', '6m', or '90d'")
-    
-    value, suffix = match.groups()
-    value = int(value)
-    
-    if suffix == 'y':
-        days = value * 365
-        description = f"Last {value} Year{'s' if value > 1 else ''}"
-    elif suffix == 'm':
-        days = value * 30  # Approximate month as 30 days
-        description = f"Last {value} Month{'s' if value > 1 else ''}"
-    elif suffix == 'd':
-        days = value
-        description = f"Last {value} Day{'s' if value > 1 else ''}"
-    else:
-        raise ValueError(f"Invalid period suffix: '{suffix}'. Use 'y' (years), 'm' (months), or 'd' (days)")
-    
-    return days, description
 
 
 class PricePlotter:
@@ -258,26 +218,19 @@ class PricePlotter:
         plt.show()
 
 
-def plot_prices_cmd(product: Optional[str], db_path: str, period: str = None):
+def plot_prices_cmd(product: Optional[str], db_path: str, period_days: int = None, period_desc: str = None):
     """Command function to plot product prices.
     
     Args:
         product: Optional product symbol. If None, prompt user for selection
         db_path: Path to the database file
-        period: Optional period string (e.g., '1y', '6m', '90d')
+        period_days: Optional number of days to limit the plot to
+        period_desc: Optional human-readable description of the period
     """
     market_data = MarketData(db_path)
     market_data.connect_db()
     
     try:
-        # Parse period if provided
-        period_days, period_desc = None, None
-        if period:
-            try:
-                period_days, period_desc = parse_period(period)
-            except ValueError as e:
-                logger.error(str(e))
-                sys.exit(1)
         
         plotter = PricePlotter(market_data)
         

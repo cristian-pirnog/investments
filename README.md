@@ -152,8 +152,9 @@ pixi run analyse-performance
 Limit analysis to a specific time period:
 ```bash
 pixi run analyse-performance-1y                      # Last 1 year
-pixi run python investments/main.py analyse performance --years 2  # Last 2 years
-pixi run python investments/main.py analyse performance --years 5  # Last 5 years
+pixi run python investments/main.py analyse performance --period 2y  # Last 2 years
+pixi run python investments/main.py analyse performance --period 5y  # Last 5 years
+pixi run python investments/main.py analyse performance --period 6m  # Last 6 months
 ```
 
 #### Covariance Matrix Analysis
@@ -189,7 +190,7 @@ pixi run python investments/main.py plot TSLA --period 1y           # Plot last 
 pixi run python investments/main.py plot NVDA --period 6m           # Plot last 6 months
 pixi run python investments/main.py plot META --period 90d          # Plot last 90 days
 pixi run python investments/main.py analyse performance             # All historical data
-pixi run python investments/main.py analyse performance --years 1   # Last 1 year
+pixi run python investments/main.py analyse performance --period 1y # Last 1 year
 pixi run python investments/main.py analyse covmat
 pixi run python investments/main.py analyse covmat --days 500       # Custom number of days
 pixi run python investments/main.py analyse corr
@@ -204,7 +205,7 @@ pixi run python investments/main.py cleanup --db-path custom.db --products-file 
 pixi run python investments/main.py plot --db-path custom.db AAPL
 pixi run python investments/main.py plot --db-path custom.db --period 1y TSLA
 pixi run python investments/main.py analyse performance --db-path custom.db
-pixi run python investments/main.py analyse performance --db-path custom.db --years 2
+pixi run python investments/main.py analyse performance --db-path custom.db --period 2y
 pixi run python investments/main.py analyse covmat --db-path custom.db --days 100
 ```
 
