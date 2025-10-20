@@ -64,6 +64,17 @@ pixi run update
 - Adds historical data for any new products found in `products.txt`
 - Only fetches data newer than what's already stored
 
+### Cleanup Database
+```bash
+pixi run cleanup
+```
+- Removes products from the database that are no longer in `products.txt`
+- Useful when you remove products from your watchlist
+- Shows the number of records deleted for each product
+- Safe to run - only removes products not in the current products file
+
+**Example use case**: If you remove a product from `products.txt`, run this command to clean up its historical data from the database.
+
 ### Plot Product Prices
 ```bash
 pixi run plot              # Interactive: Select from list of available products
@@ -171,6 +182,7 @@ You can also run commands directly:
 pixi run python investments/main.py init 2                          # Initialize with 2 years
 pixi run python investments/main.py init 5                          # Initialize with 5 years
 pixi run python investments/main.py update
+pixi run python investments/main.py cleanup                         # Remove products not in products.txt
 pixi run python investments/main.py plot                            # Interactive product selection (all time)
 pixi run python investments/main.py plot TSLA                       # Plot specific product (all time)
 pixi run python investments/main.py plot TSLA --period 1y           # Plot last 1 year
@@ -188,6 +200,7 @@ All commands support custom database and products file paths:
 ```bash
 pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt 3
 pixi run python investments/main.py update --db-path custom.db --products-file my_products.txt
+pixi run python investments/main.py cleanup --db-path custom.db --products-file my_products.txt
 pixi run python investments/main.py plot --db-path custom.db AAPL
 pixi run python investments/main.py plot --db-path custom.db --period 1y TSLA
 pixi run python investments/main.py analyse performance --db-path custom.db

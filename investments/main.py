@@ -70,6 +70,15 @@ def update(db_path, products_file, verbose):
         updater.update_market_data(verbose)
 
 
+@cli.command()
+@common_db_options()
+def cleanup(db_path, products_file):
+    """Remove products from database that are not in products.txt."""
+    from cleanup import DatabaseCleanup
+    with CLIContextManager(DatabaseCleanup, db_path, products_file) as cleaner:
+        cleaner.cleanup_database()
+
+
 @analyse.command()
 @db_path_option()
 @click.option('--years', default=None, type=int, help='Limit analysis to last N years (default: all historical data)')
