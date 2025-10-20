@@ -11,7 +11,7 @@ from tabulate import tabulate
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 
-logger = get_logger(__name__)
+logger = get_logger()
 
 
 class MarketAnalyzer(BaseMarketAnalyzer):

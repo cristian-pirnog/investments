@@ -6,83 +6,96 @@ Provides a singleton logging manager for consistent logging across the applicati
 """
 
 import logging
-from typing import Dict
 
 
-class LoggingManager:
-    """Singleton class to manage module-specific loggers."""
+class Logger:
+    """Singleton class to manage a shared application logger."""
     
     _instance = None
-    _loggers: Dict[str, logging.Logger] = {}
+    _logger: logging.Logger = None
     _configured = False
     _verbose = False
     _handler = None
     
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super(LoggingManager, cls).__new__(cls)
+            cls._instance = super(Logger, cls).__new__(cls)
+            # Initialize the logger when creating the singleton
+            cls._instance._logger = logging.getLogger('investments')
+            cls._instance._handler = logging.StreamHandler()
+            cls._instance._handler.setLevel(logging.DEBUG)
+            formatter = logging.Formatter('%(message)s')
+            cls._instance._handler.setFormatter(formatter)
+            cls._instance._logger.addHandler(cls._instance._handler)
+            cls._instance._logger.propagate = False
+            cls._instance._logger.setLevel(logging.INFO)  # Default to INFO
+            cls._instance._configured = True
         return cls._instance
     
     def configure(self, verbose: bool = False):
-        """Configure logging for module-specific loggers only.
+        """Configure logging for the application logger.
         
         Args:
             verbose: If True, set logging level to DEBUG, otherwise INFO
         """
         self._verbose = verbose
         level = logging.DEBUG if verbose else logging.INFO
-        
-        # Set up a handler if not already configured
-        if not self._configured:
-            # Create a simple console handler
-            self._handler = logging.StreamHandler()
-            self._handler.setLevel(logging.DEBUG)  # Handler accepts all levels
-            formatter = logging.Formatter('%(message)s')
-            self._handler.setFormatter(formatter)
-            self._configured = True
-        
-        # Apply level to all existing loggers
-        for logger in self._loggers.values():
-            logger.setLevel(level)
-            if self._handler not in logger.handlers:
-                logger.addHandler(self._handler)
-            # Prevent propagation to root logger
-            logger.propagate = False
+        self._logger.setLevel(level)
     
-    def get_logger(self, name: str) -> logging.Logger:
-        """Get or create a logger for the specified module.
+    def get_logger(self) -> logging.Logger:
+        """Get the shared application logger.
+        
+        Returns:
+            Logger instance for the application
+        """
+        return self._logger
+    
+    def info(self, message: str):
+        """Log an info message without indentation.
         
         Args:
-            name: Module name (typically __name__)
-            
-        Returns:
-            Logger instance for the module
+            message: The message to log
         """
-        if name not in self._loggers:
-            logger = logging.getLogger(name)
-            
-            # Apply current configuration if already configured
-            if self._configured:
-                level = logging.DEBUG if self._verbose else logging.INFO
-                logger.setLevel(level)
-                if self._handler not in logger.handlers:
-                    logger.addHandler(self._handler)
-                logger.propagate = False
-            
-            self._loggers[name] = logger
-        
-        return self._loggers[name]
-
-
-# Convenience function to get a logger
-def get_logger(name: str) -> logging.Logger:
-    """Get a logger for the specified module.
+        self._logger.info(message)
     
-    Args:
-        name: Module name (typically __name__)
+    def debug(self, message: str):
+        """Log a debug message with indentation.
         
+        Args:
+            message: The message to log
+        """
+        self._logger.debug(f"\t{message}")
+    
+    def warning(self, message: str):
+        """Log a warning message with indentation.
+        
+        Args:
+            message: The message to log
+        """
+        self._logger.warning(f"\t{message}")
+    
+    def error(self, message: str):
+        """Log an error message with indentation.
+        
+        Args:
+            message: The message to log
+        """
+        self._logger.error(f"\t{message}")
+    
+    def critical(self, message: str):
+        """Log a critical message with indentation.
+        
+        Args:
+            message: The message to log
+        """
+        self._logger.critical(f"\t{message}")
+
+
+# Convenience functions to get the logger or manager
+def get_logger() -> logging.Logger:
+    """Get the shared application logger.
+    
     Returns:
-        Logger instance for the module
+        logging.Logger instance for the application
     """
-    manager = LoggingManager()
-    return manager.get_logger(name)
+    return Logger().get_logger()

@@ -13,7 +13,7 @@ from typing import Optional
 
 from .logging_utils import get_logger
 
-logger = get_logger(__name__)
+logger = get_logger()
 
 
 class YahooFinanceClient:

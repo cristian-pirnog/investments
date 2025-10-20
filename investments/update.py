@@ -15,7 +15,7 @@ from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
 from common.logging_utils import get_logger
 
-logger = get_logger(__name__)
+logger = get_logger()
 
 
 class MarketUpdater:
