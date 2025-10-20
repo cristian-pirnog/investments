@@ -23,7 +23,14 @@ class MarketStatistics(BaseMarketAnalyzer):
             return pd.DataFrame()
         
         # Calculate percentage returns
-        returns = price_data.pct_change(fill_method=None).dropna()
+        returns = price_data.pct_change(fill_method=None)
+        
+        # Drop columns (products) with too much missing data (more than 50% NaN)
+        threshold = len(returns) * 0.5
+        returns = returns.dropna(axis=1, thresh=threshold)
+        
+        # Drop rows (dates) with any remaining NaN values
+        returns = returns.dropna(axis=0)
         
         print(f"Calculated returns for {len(returns.columns)} products over {len(returns)} trading days")
         return returns

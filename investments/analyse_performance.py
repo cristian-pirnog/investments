@@ -30,9 +30,12 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         
         drawdowns = {}
         
+        # Convert years to days if specified
+        days = years * 365 if years else None
+        
         for product in products:
             # Get product statistics
-            stats = self.market_data.get_product_statistics(product, years=years)
+            stats = self.market_data.get_product_statistics(product, days=days)
             
             if stats:
                 highest_close = stats['highest_close']

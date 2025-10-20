@@ -60,7 +60,7 @@ class MarketData:
             days: Optional number of days to limit the data to
             
         Returns:
-            DataFrame with columns: date, closeBidPrice, openBidPrice, volume
+            DataFrame with columns: date, close, open, volume
         """
         # Build the date filter if days is specified
         date_filter = ""
@@ -69,7 +69,7 @@ class MarketData:
             date_filter = f"AND date >= '{cutoff_date}'"
         
         query = f"""
-            SELECT date, closeBidPrice as close, openBidPrice as open, volume
+            SELECT date, close, open, volume
             FROM market_data
             WHERE productId = ?
             {date_filter}
@@ -110,8 +110,8 @@ class MarketData:
         # First, get the highest close and latest close
         query = f"""
             SELECT 
-                MAX(closeBidPrice) as highest_close,
-                (SELECT closeBidPrice 
+                MAX(close) as highest_close,
+                (SELECT close 
                  FROM market_data 
                  WHERE productId = ?{date_filter}
                  ORDER BY date DESC 
@@ -134,7 +134,7 @@ class MarketData:
         query = f"""
             SELECT date 
             FROM market_data 
-            WHERE productId = ? AND closeBidPrice = ?{date_filter}
+            WHERE productId = ? AND close = ?{date_filter}
             ORDER BY date ASC
             LIMIT 1
         """
@@ -151,7 +151,7 @@ class MarketData:
         
         # Get the lowest close after the peak date
         query = f"""
-            SELECT MIN(closeBidPrice)
+            SELECT MIN(close)
             FROM market_data 
             WHERE productId = ? AND date >= ?{date_filter}
         """
@@ -192,7 +192,7 @@ class MarketData:
         
         # Get data for the specified period
         cursor.execute("""
-            SELECT productId, date, closeBidPrice 
+            SELECT productId, date, close 
             FROM market_data 
             WHERE date >= ? AND date <= ?
             ORDER BY productId, date
@@ -204,11 +204,11 @@ class MarketData:
             return pd.DataFrame()
         
         # Convert to DataFrame and pivot
-        df = pd.DataFrame(data, columns=['productId', 'date', 'closeBidPrice'])
+        df = pd.DataFrame(data, columns=['productId', 'date', 'close'])
         df['date'] = pd.to_datetime(df['date'])
         
         # Pivot to have products as columns
-        price_data = df.pivot(index='date', columns='productId', values='closeBidPrice')
+        price_data = df.pivot(index='date', columns='productId', values='close')
         
         logger.debug(f"\tRetrieved data for {len(price_data.columns)} products over {len(price_data)} days")
         return price_data
@@ -256,10 +256,8 @@ class MarketData:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             productId TEXT NOT NULL,
             date TEXT NOT NULL,
-            openBidPrice REAL,
-            openAskPrice REAL,
-            closeBidPrice REAL,
-            closeAskPrice REAL,
+            open REAL,
+            close REAL,
             volume INTEGER,
             UNIQUE(productId, date)
         );
@@ -293,23 +291,16 @@ class MarketData:
         
         for date, row in data.iterrows():
             try:
-                # Note: Yahoo Finance provides OHLC data, not bid/ask prices
-                # We'll use Open as both bid and ask prices for open
-                # and Close as both bid and ask prices for close
-                # This is a reasonable approximation for historical data
-                
                 cursor.execute("""
                     INSERT OR REPLACE INTO market_data 
-                    (productId, date, openBidPrice, openAskPrice, closeBidPrice, closeAskPrice, volume)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (productId, date, open, close, volume)
+                    VALUES (?, ?, ?, ?, ?)
                 """, (
                     symbol,
                     date.strftime('%Y-%m-%d'),
-                    float(row['Open']),      # openBidPrice
-                    float(row['Open']),      # openAskPrice
-                    float(row['Close']),     # closeBidPrice
-                    float(row['Close']),     # closeAskPrice
-                    int(row['Volume'])       # volume
+                    float(row['Open']),
+                    float(row['Close']),
+                    int(row['Volume'])
                 ))
                 records_added += 1
             except Exception as e:
