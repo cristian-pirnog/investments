@@ -9,7 +9,6 @@ A command-line interface for managing market data with the following commands:
 """
 
 import click
-import logging
 
 # Import core classes from command modules
 from init_db import DatabaseInitializer
@@ -20,6 +19,7 @@ from analyse_covmat import MarketStatistics
 # Import CLI utilities
 from common.cli_utils import db_path_option, common_db_options
 from common.error_handling import CLIContextManager
+from common.logging_utils import LoggingManager
 
 
 def setup_logging(verbose: bool = False):
@@ -28,12 +28,8 @@ def setup_logging(verbose: bool = False):
     Args:
         verbose: If True, set logging level to DEBUG, otherwise INFO
     """
-    level = logging.DEBUG if verbose else logging.INFO
-    logging.basicConfig(
-        level=level,
-        format='%(message)s',
-        force=True  # Reset any existing configuration
-    )
+    manager = LoggingManager()
+    manager.configure(verbose=verbose)
 
 
 @click.group()

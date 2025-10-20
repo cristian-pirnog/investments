@@ -7,12 +7,13 @@ Handles all database operations and data fetching for market analysis.
 
 import sqlite3
 import pandas as pd
-import logging
 from datetime import datetime, timedelta
 import sys
 from typing import List, Dict
 
-logger = logging.getLogger(__name__)
+from common.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 class MarketData:

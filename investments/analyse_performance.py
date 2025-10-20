@@ -6,12 +6,12 @@ Handles performance analysis including drawdown and recovery metrics for market 
 """
 
 from typing import Dict
-import logging
 from tabulate import tabulate
 
 from common.base_analyzer import BaseMarketAnalyzer
+from common.logging_utils import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class MarketAnalyzer(BaseMarketAnalyzer):

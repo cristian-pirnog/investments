@@ -7,14 +7,14 @@ fetching historical data from Yahoo Finance and storing it in SQLite.
 """
 
 import pandas as pd
-import logging
 from typing import List
 
 from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
+from common.logging_utils import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class DatabaseInitializer:

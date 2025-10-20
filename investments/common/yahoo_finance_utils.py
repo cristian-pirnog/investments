@@ -7,12 +7,13 @@ Common functionality for fetching data from Yahoo Finance.
 
 import yfinance as yf
 import pandas as pd
-import logging
 from datetime import datetime, timedelta
 from curl_cffi import requests
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from .logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 class YahooFinanceClient:

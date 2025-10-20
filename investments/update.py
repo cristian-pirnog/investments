@@ -6,16 +6,15 @@ Handles updating market data with the latest values from Yahoo Finance.
 """
 
 import pandas as pd
-import logging
-from datetime import datetime
 from typing import List
 
 from init_db import DatabaseInitializer
 from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
+from common.logging_utils import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class MarketUpdater:
@@ -69,7 +68,7 @@ class MarketUpdater:
             
             try:
                 latest_date = self.market_data.get_latest_date_for_product(symbol)
-                recent_data = self.fetch_recent_data(symbol, latest_date, verbose)
+                recent_data = self.fetch_recent_data(symbol, latest_date)
                 
                 if recent_data.empty:
                     logger.info("✅ Succeeded (no new data)")
