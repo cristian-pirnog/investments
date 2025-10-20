@@ -33,7 +33,7 @@ def handle_cli_errors(close_method: str = 'close'):
             except KeyboardInterrupt:
                 print("\n⚠️  Process interrupted by user")
             except Exception as e:
-                print(f"❌ An error occurred: {e}")
+                print(f"❌ An error occurred:\n\t\t{e}")
             finally:
                 if instance and hasattr(instance, close_method):
                     getattr(instance, close_method)()

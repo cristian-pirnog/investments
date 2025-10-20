@@ -32,4 +32,4 @@ def read_products_from_file(products_file: str) -> List[str]:
         print(f"Read {len(products)} products from {products_file}")
         return products
     except IOError as e:
-        raise IOError(f"Error reading products file: {e}")
+        raise IOError(f"Error reading products file:\n\t\t{e}")

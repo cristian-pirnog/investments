@@ -7,16 +7,23 @@ Common functionality for fetching data from Yahoo Finance.
 
 import yfinance as yf
 import pandas as pd
+import logging
 from datetime import datetime, timedelta
 from curl_cffi import requests
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 class YahooFinanceClient:
     """Unified client for Yahoo Finance data fetching."""
     
     def __init__(self):
-        """Initialize the Yahoo Finance client with a reusable session."""
+        """Initialize the Yahoo Finance client with a reusable session.
+        
+        Args:
+            verbose: If True, print detailed information during operations
+        """
         self.session = requests.Session(impersonate="chrome")
     
     def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
@@ -36,13 +43,13 @@ class YahooFinanceClient:
             hist = ticker.history(period=period)
             
             if hist.empty:
-                print(f"No data found for symbol: {symbol}")
+                logger.debug(f"\tNo data found for symbol: {symbol}")
                 return pd.DataFrame()
             
-            print(f"Fetched {len(hist)} records for {symbol} ({years} years)")
+            logger.debug(f"\tFetched {len(hist)} records for {symbol} ({years} years)")
             return hist
         except Exception as e:
-            print(f"Error fetching historical data for {symbol}: {e}")
+            logger.debug(f"\tError fetching historical data for {symbol}:\n\t\t{e}")
             return pd.DataFrame()
     
     def fetch_recent_data(self, symbol: str, start_date: str, 
@@ -68,13 +75,13 @@ class YahooFinanceClient:
             hist = ticker.history(start=start_datetime, end=end_datetime)
             
             if hist.empty:
-                print(f"No new data found for symbol: {symbol}")
+                logger.debug(f"\tNo new data found for symbol: {symbol}")
                 return pd.DataFrame()
             
-            print(f"Fetched {len(hist)} new records for {symbol}")
+            logger.debug(f"\tFetched {len(hist)} new records for {symbol}")
             return hist
         except Exception as e:
-            print(f"Error fetching recent data for {symbol}: {e}")
+            logger.debug(f"\tError fetching recent data for {symbol}:\n\t\t{e}")
             return pd.DataFrame()
     
     def close(self):

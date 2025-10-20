@@ -7,9 +7,12 @@ Handles all database operations and data fetching for market analysis.
 
 import sqlite3
 import pandas as pd
+import logging
 from datetime import datetime, timedelta
 import sys
 from typing import List, Dict
+
+logger = logging.getLogger(__name__)
 
 
 class MarketData:
@@ -28,9 +31,9 @@ class MarketData:
         """Connect to the SQLite database."""
         try:
             self.conn = sqlite3.connect(self.db_path)
-            print(f"Connected to database: {self.db_path}")
+            logger.info(f"Connected to database: {self.db_path}")
         except sqlite3.Error as e:
-            print(f"Error connecting to database: {e}")
+            logger.error(f"Error connecting to database:\n\t\t{e}")
             sys.exit(1)
     
     def close(self):
@@ -151,7 +154,7 @@ class MarketData:
         latest_date = cursor.fetchone()[0]
         
         if not latest_date:
-            print("No data found in database")
+            logger.warning("No data found in database")
             return pd.DataFrame()
         
         # Calculate start date
@@ -168,7 +171,7 @@ class MarketData:
         
         data = cursor.fetchall()
         if not data:
-            print(f"No data found for the last {days} days")
+            logger.warning(f"No data found for the last {days} days")
             return pd.DataFrame()
         
         # Convert to DataFrame and pivot
@@ -178,7 +181,7 @@ class MarketData:
         # Pivot to have products as columns
         price_data = df.pivot(index='date', columns='productId', values='closeBidPrice')
         
-        print(f"Retrieved data for {len(price_data.columns)} products over {len(price_data)} days")
+        logger.debug(f"\tRetrieved data for {len(price_data.columns)} products over {len(price_data)} days")
         return price_data
     
     def get_database_summary(self) -> Dict[str, any]:
@@ -237,9 +240,9 @@ class MarketData:
             cursor = self.conn.cursor()
             cursor.execute(create_table_sql)
             self.conn.commit()
-            print("Market data table created successfully")
+            logger.debug("Market data table created successfully")
         except sqlite3.Error as e:
-            print(f"Error creating table: {e}")
+            logger.error(f"Error creating table:\n\t\t{e}")
             sys.exit(1)
     
     def insert_market_data(self, symbol: str, data: pd.DataFrame) -> int:
@@ -248,6 +251,7 @@ class MarketData:
         Args:
             symbol: Stock symbol
             data: Historical data DataFrame from yfinance
+            verbose: If True, print detailed information
             
         Returns:
             Number of records inserted
@@ -280,11 +284,11 @@ class MarketData:
                 ))
                 records_added += 1
             except Exception as e:
-                print(f"Error storing data for {symbol} on {date}: {e}")
+                logger.error(f"Error storing data for {symbol} on {date}:\n\t\t{e}")
                 continue
         
         self.conn.commit()
-        print(f"Stored {records_added} records for {symbol}")
+        logger.debug(f"\tStored {records_added} records for {symbol}")
         return records_added
     
     def get_latest_date_for_product(self, symbol: str) -> str:
@@ -308,19 +312,19 @@ class MarketData:
         try:
             summary = self.get_database_summary()
             
-            print("\n=== Data Summary ===")
-            print(f"Total records: {summary['total_records']}")
-            print(f"Unique products: {summary['unique_products']}")
+            logger.info("\n=== Data Summary ===")
+            logger.info(f"Total records: {summary['total_records']}")
+            logger.info(f"Unique products: {summary['unique_products']}")
             
             if summary['date_range'][0] and summary['date_range'][1]:
-                print(f"Date range: {summary['date_range'][0]} to {summary['date_range'][1]}")
+                logger.info(f"Date range: {summary['date_range'][0]} to {summary['date_range'][1]}")
             
-            print("\nRecords per product:")
+            logger.info("\nRecords per product:")
             for product, count in summary['records_per_product'].items():
-                print(f"  {product}: {count}")
+                logger.info(f"  {product}: {count}")
                 
         except sqlite3.Error as e:
-            print(f"Error getting data summary: {e}")
+            logger.error(f"Error getting data summary:\n\t\t{e}")
     
     def check_data_exists(self) -> bool:
         """Check if any data exists in the database.

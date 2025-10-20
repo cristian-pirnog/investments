@@ -9,6 +9,7 @@ A command-line interface for managing market data with the following commands:
 """
 
 import click
+import logging
 
 # Import core classes from command modules
 from init_db import DatabaseInitializer
@@ -19,6 +20,20 @@ from analyse_covmat import MarketStatistics
 # Import CLI utilities
 from common.cli_utils import db_path_option, common_db_options
 from common.error_handling import CLIContextManager
+
+
+def setup_logging(verbose: bool = False):
+    """Configure logging based on verbosity level.
+    
+    Args:
+        verbose: If True, set logging level to DEBUG, otherwise INFO
+    """
+    level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format='%(message)s',
+        force=True  # Reset any existing configuration
+    )
 
 
 @click.group()
@@ -35,22 +50,26 @@ def analyse():
 
 @cli.command()
 @common_db_options()
+@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
 @click.argument('years', type=int)
-def init(db_path, products_file, years):
+def init(db_path, products_file, verbose, years):
     """Initialize the market data database with historical data.
     
     YEARS: Number of years of historical data to fetch (e.g., 1, 2, 5)
     """
+    setup_logging(verbose)
     with CLIContextManager(DatabaseInitializer, db_path, products_file) as initializer:
-        initializer.initialize_database(years=years)
+        initializer.initialize_database(years=years, verbose=verbose)
 
 
 @cli.command()
 @common_db_options()
-def update(db_path, products_file):
+@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
+def update(db_path, products_file, verbose):
     """Update the database with the latest market data."""
+    setup_logging(verbose)
     with CLIContextManager(MarketUpdater, db_path, products_file) as updater:
-        updater.update_market_data()
+        updater.update_market_data(verbose)
 
 
 @analyse.command()

@@ -6,9 +6,12 @@ Handles performance analysis including drawdown and recovery metrics for market 
 """
 
 from typing import Dict
+import logging
 from tabulate import tabulate
 
 from common.base_analyzer import BaseMarketAnalyzer
+
+logger = logging.getLogger(__name__)
 
 
 class MarketAnalyzer(BaseMarketAnalyzer):
@@ -67,14 +70,14 @@ class MarketAnalyzer(BaseMarketAnalyzer):
             years: Optional number of years to limit the analysis to
         """
         if years:
-            print(f"Analyzing market performance (last {years} year{'s' if years > 1 else ''})...")
+            logger.info(f"Analyzing market performance (last {years} year{'s' if years > 1 else ''})...")
         else:
-            print("Analyzing market performance (all historical data)...")
+            logger.info("Analyzing market performance (all historical data)...")
         
         drawdowns = self.calculate_drawdowns(years=years)
         
         if not drawdowns:
-            print("No data found for analysis")
+            logger.warning("No data found for analysis")
             return
         
         # Sort by drawdown percentage (descending)
@@ -92,9 +95,9 @@ class MarketAnalyzer(BaseMarketAnalyzer):
                 f"{data['recovery_percent']:.2f}%"
             ])
         
-        # Print table using tabulate
+        # Print table using tabulate (keep using print for actual output)
         headers = ["Product", "Peak $", "Latest $", "Lowest $", "Drawdown %", "Recovery %"]
-        print("\n=== Performance Analysis ===")
+        logger.info("\n=== Performance Analysis ===")
         print(tabulate(table_data, headers=headers, tablefmt="rounded_grid"))
         
         # Summary statistics
@@ -104,14 +107,14 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         min_drawdown = min(data['drawdown_percent'] for data in drawdowns.values())
         avg_recovery = sum(data['recovery_percent'] for data in drawdowns.values()) / total_products
         
-        print("\n=== Summary ===")
-        print(f"Total products analyzed: {total_products}")
-        print(f"Average drawdown: {avg_drawdown:.2f}%")
-        print(f"Maximum drawdown: {max_drawdown:.2f}%")
-        print(f"Minimum drawdown: {min_drawdown:.2f}%")
-        print(f"Average recovery: {avg_recovery:.2f}%")
+        logger.info("\n=== Summary ===")
+        logger.info(f"Total products analyzed: {total_products}")
+        logger.info(f"Average drawdown: {avg_drawdown:.2f}%")
+        logger.info(f"Maximum drawdown: {max_drawdown:.2f}%")
+        logger.info(f"Minimum drawdown: {min_drawdown:.2f}%")
+        logger.info(f"Average recovery: {avg_recovery:.2f}%")
         
-        print("\n✅ Performance analysis completed!")
+        logger.info("\n✅ Performance analysis completed!")
 
 
 # CLI functionality has been moved to main.py

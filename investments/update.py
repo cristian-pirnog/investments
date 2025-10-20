@@ -6,6 +6,7 @@ Handles updating market data with the latest values from Yahoo Finance.
 """
 
 import pandas as pd
+import logging
 from datetime import datetime
 from typing import List
 
@@ -13,6 +14,8 @@ from init_db import DatabaseInitializer
 from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
+
+logger = logging.getLogger(__name__)
 
 
 class MarketUpdater:
@@ -23,13 +26,14 @@ class MarketUpdater:
         self.products_file = products_file
         self.market_data = MarketData(db_path)
         self.yahoo_client = YahooFinanceClient()
+        self.failed_products = []
     
     def get_products_from_file(self) -> List[str]:
         """Read product symbols from file."""
         try:
             return read_products_from_file(self.products_file)
         except (FileNotFoundError, IOError) as e:
-            print(f"Error: {e}")
+            logger.error(f"Error:\n\t\t{e}")
             return []
     
     
@@ -38,9 +42,9 @@ class MarketUpdater:
         return self.yahoo_client.fetch_recent_data(symbol, start_date)
     
     
-    def update_market_data(self):
+    def update_market_data(self, verbose: bool):
         """Update market data for all products."""
-        print("Updating market data...")
+        logger.info("Updating market data...")
         
         # Connect to database
         self.market_data.connect_db()
@@ -55,28 +59,79 @@ class MarketUpdater:
         # New products to add (in file but not in database)
         new_products = file_products - existing_products
         
-        print(f"Found {len(products_to_update)} existing products to update")
-        print(f"Found {len(new_products)} new products to add")
+        logger.info(f"Found {len(products_to_update)} existing products to update")
+        logger.info(f"Found {len(new_products)} new products to add")
         
         # Update existing products
-        for symbol in products_to_update:
-            print(f"\nUpdating {symbol}...")
-            latest_date = self.market_data.get_latest_date_for_product(symbol)
-            recent_data = self.fetch_recent_data(symbol, latest_date)
-            self.market_data.insert_market_data(symbol, recent_data)
+        total_existing = len(products_to_update)
+        for i, symbol in enumerate(sorted(products_to_update), 1):
+            logger.info(f"Processing {i}/{total_existing}: {symbol}...")
+            
+            try:
+                latest_date = self.market_data.get_latest_date_for_product(symbol)
+                recent_data = self.fetch_recent_data(symbol, latest_date, verbose)
+                
+                if recent_data.empty:
+                    logger.info("✅ Succeeded (no new data)")
+                    logger.debug(f"\tNo updates needed for {symbol}")
+                    continue
+                
+                records_added = self.market_data.insert_market_data(symbol, recent_data)
+                
+                if records_added > 0:
+                    logger.info("✅ Succeeded")
+                else:
+                    self.failed_products.append(symbol)
+                    logger.info("❌ Failed")
+                        
+            except Exception as e:
+                self.failed_products.append(symbol)
+                logger.info("❌ Failed")
+                logger.debug(f"\tError updating {symbol}:\n\t\t{e}")
         
         # Add new products with full historical data
         if new_products:
-            print("\nAdding historical data for new products...")
+            logger.info(f"\nAdding historical data for {len(new_products)} new products...")
             initializer = DatabaseInitializer(self.db_path, self.products_file)
             initializer.market_data = self.market_data  # Reuse existing MarketData instance
+            initializer.yahoo_client = self.yahoo_client  # Reuse existing client
             
-            for symbol in new_products:
-                print(f"\nAdding historical data for {symbol}...")
-                historical_data = initializer.fetch_historical_data(symbol)
-                self.market_data.insert_market_data(symbol, historical_data)
+            total_new = len(new_products)
+            for i, symbol in enumerate(sorted(new_products), 1):
+                logger.info(f"\tProcessing {i}/{total_new}: {symbol}")
+                
+                try:
+                    historical_data = initializer.fetch_historical_data(symbol)
+                    
+                    if historical_data.empty:
+                        self.failed_products.append(symbol)
+                        logger.error("❌ Failed")
+                        continue
+                    
+                    records_added = self.market_data.insert_market_data(symbol, historical_data)
+                    
+                    if records_added > 0:
+                        if not self.verbose:
+                            logger.info("✅ Succeeded")
+                    else:
+                        self.failed_products.append(symbol)
+                        if not self.verbose:
+                            logger.error("❌ Failed")
+                            
+                except Exception as e:
+                    self.failed_products.append(symbol)
+                    if self.verbose:
+                        logger.error(f"Error adding {symbol}:\n\t\t{e}")
+                    else:
+                        logger.info("❌ Failed")
         
-        print("\n✅ Market data update completed!")
+        # Print failed products if any
+        if self.failed_products:
+            logger.warning(f"\n⚠️  Failed to update {len(self.failed_products)} product(s):")
+            for product in self.failed_products:
+                logger.warning(f"  - {product}")
+        
+        logger.info("\n✅ Market data update completed!")
     
     def close(self):
         """Close database connection and yahoo client."""
