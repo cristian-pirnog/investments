@@ -8,6 +8,10 @@ Common functions for file operations across the application.
 import os
 from typing import List
 
+from .logging_utils import get_logger
+
+logger = get_logger()
+
 
 def read_products_from_file(products_file: str) -> List[str]:
     """
@@ -29,7 +33,7 @@ def read_products_from_file(products_file: str) -> List[str]:
     try:
         with open(products_file, 'r') as f:
             products = [line.strip() for line in f if line.strip()]
-        print(f"Read {len(products)} products from {products_file}")
+        logger.debug(f"Read {len(products)} products from {products_file}")
         return products
     except IOError as e:
         raise IOError(f"Error reading products file:\n\t\t{e}")

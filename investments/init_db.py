@@ -77,7 +77,7 @@ class DatabaseInitializer:
         # Fetch and store data for each product
         for i, symbol in enumerate(products, 1):
             # In non-verbose mode, use info level for one-line status
-            logger.info(f"Processing {i}/{len(products)}: {symbol}...")
+            logger.info(f"Processing {i}/{len(products)}: {symbol}...", keep=True)
             
             try:
                 # Fetch historical data
@@ -100,8 +100,8 @@ class DatabaseInitializer:
                         
             except Exception as e:
                 self.failed_products.append(symbol)
-                logger.debug(f"\tError processing {symbol}:\n\t\t{e}")
-                logger.info("❌ Failed")
+                logger.debug(f"Error processing {symbol}:\n\t\t{e}")
+                logger.info("\t❌ Failed")
         
         # Show summary
         if verbose:

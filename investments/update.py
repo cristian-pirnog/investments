@@ -44,7 +44,7 @@ class MarketUpdater:
     
     def update_market_data(self, verbose: bool):
         """Update market data for all products."""
-        logger.info("Updating market data...")
+        logger.info("Updating market data\n")
         
         # Connect to database
         self.market_data.connect_db()
@@ -60,12 +60,12 @@ class MarketUpdater:
         new_products = file_products - existing_products
         
         logger.info(f"Found {len(products_to_update)} existing products to update")
-        logger.info(f"Found {len(new_products)} new products to add")
+        logger.info(f"Found {len(new_products)} new products to add\n")
         
         # Update existing products
         total_existing = len(products_to_update)
         for i, symbol in enumerate(sorted(products_to_update), 1):
-            logger.info(f"Processing {i}/{total_existing}: {symbol}...")
+            logger.info(f"Processing {i}/{total_existing}: {symbol}...", keep=True)
             
             try:
                 latest_date = self.market_data.get_latest_date_for_product(symbol)
@@ -74,29 +74,29 @@ class MarketUpdater:
                 # fetch_recent_data adds 1 day to avoid duplicates
                 next_date = datetime.strptime(latest_date, '%Y-%m-%d') + timedelta(days=1)
                 if next_date.date() >= datetime.now().date():
-                    logger.info("✅ Succeeded (already up to date)")
-                    logger.debug(f"\tData is current for {symbol}")
+                    logger.debug(f"Data is current for {symbol}")
+                    logger.info("\t✅ Succeeded (already up to date)")
                     continue
                 
                 recent_data = self.fetch_recent_data(symbol, latest_date)
                 
                 if recent_data.empty:
-                    logger.info("✅ Succeeded (no new data)")
-                    logger.debug(f"\tNo updates needed for {symbol}")
+                    logger.debug(f"No updates needed for {symbol}")
+                    logger.info("\t✅ Succeeded (no new data)")
                     continue
                 
                 records_added = self.market_data.insert_market_data(symbol, recent_data)
                 
                 if records_added > 0:
-                    logger.info("✅ Succeeded")
+                    logger.info("\t✅ Succeeded")
                 else:
                     self.failed_products.append(symbol)
-                    logger.info("❌ Failed")
+                    logger.info("\t❌ Failed")
                         
             except Exception as e:
                 self.failed_products.append(symbol)
-                logger.info("❌ Failed")
-                logger.debug(f"\tError updating {symbol}:\n\t\t{e}")
+                logger.info("\t❌ Failed")
+                logger.debug(f"Error updating {symbol}:\n\t\t{e}")
         
         # Add new products with full historical data
         if new_products:
@@ -107,28 +107,28 @@ class MarketUpdater:
             
             total_new = len(new_products)
             for i, symbol in enumerate(sorted(new_products), 1):
-                logger.info(f"Processing {i}/{total_new}: {symbol}...")
+                logger.info(f"Processing {i}/{total_new}: {symbol}...", keep=True)
                 
                 try:
                     historical_data = initializer.fetch_historical_data(symbol)
                     
                     if historical_data.empty:
                         self.failed_products.append(symbol)
-                        logger.info("❌ Failed")
+                        logger.info("\t❌ Failed")
                         continue
                     
                     records_added = self.market_data.insert_market_data(symbol, historical_data)
                     
                     if records_added > 0:
-                        logger.info("✅ Succeeded")
+                        logger.info("\t✅ Succeeded")
                     else:
                         self.failed_products.append(symbol)
-                        logger.info("❌ Failed")
+                        logger.info("\t❌ Failed")
                             
                 except Exception as e:
                     self.failed_products.append(symbol)
-                    logger.info("❌ Failed")
-                    logger.debug(f"\tError adding {symbol}:\n\t\t{e}")
+                    logger.info("\t❌ Failed")
+                    logger.debug(f"Error adding {symbol}:\n\t\t{e}")
         
         # Print failed products if any
         if self.failed_products:

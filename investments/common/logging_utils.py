@@ -16,6 +16,7 @@ class Logger:
     _configured = False
     _verbose = False
     _handler = None
+    _message = ''
     
     def __new__(cls):
         if cls._instance is None:
@@ -30,6 +31,7 @@ class Logger:
             cls._instance._logger.propagate = False
             cls._instance._logger.setLevel(logging.INFO)  # Default to INFO
             cls._instance._configured = True
+            cls._instance._message = ''
         return cls._instance
     
     def configure(self, verbose: bool = False):
@@ -50,13 +52,22 @@ class Logger:
         """
         return self._logger
     
-    def info(self, message: str):
+    def info(self, message: str, keep: bool = False):
         """Log an info message without indentation.
         
         Args:
             message: The message to log
         """
-        self._logger.info(message)
+        # In verbose mode or with default newline, use logger
+        if keep and not self._verbose:
+            self._message += f'{message}'
+            return
+        
+        if self._message:
+            message = f'{self._message:35}{message}'
+            self._message = ''
+        self._logger.info(f'{message}')
+
     
     def debug(self, message: str):
         """Log a debug message with indentation.
@@ -98,4 +109,4 @@ def get_logger() -> logging.Logger:
     Returns:
         logging.Logger instance for the application
     """
-    return Logger().get_logger()
+    return Logger()

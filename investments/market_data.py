@@ -32,7 +32,7 @@ class MarketData:
         """Connect to the SQLite database."""
         try:
             self.conn = sqlite3.connect(self.db_path)
-            logger.info(f"Connected to database: {self.db_path}")
+            logger.debug(f"Connected to database: {self.db_path}")
         except sqlite3.Error as e:
             logger.error(f"Error connecting to database:\n\t\t{e}")
             sys.exit(1)
