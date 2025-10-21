@@ -5,11 +5,12 @@ Analyse Performance Command Module
 Handles performance analysis including drawdown and recovery metrics for market data.
 """
 
-from typing import Dict
+from typing import Dict, Optional
 from tabulate import tabulate
 
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
+from common.cli_utils import Period
 
 logger = get_logger()
 
@@ -17,11 +18,11 @@ logger = get_logger()
 class MarketAnalyzer(BaseMarketAnalyzer):
     """Handles market data performance analysis."""
     
-    def calculate_drawdowns(self, days: int = None) -> Dict[str, Dict[str, float]]:
+    def calculate_drawdowns(self, period: Optional[Period] = None) -> Dict[str, Dict[str, float]]:
         """Calculate drawdown and recovery for each product in the database.
         
         Args:
-            days: Optional number of days to limit the analysis to
+            period: Optional Period object to limit the analysis to
         """
         self.ensure_connection()
         
@@ -32,6 +33,7 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         
         for product in products:
             # Get product statistics
+            days = period.days if period else None
             stats = self.market_data.get_product_statistics(product, days=days)
             
             if stats:
@@ -63,19 +65,18 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         """Implementation of abstract analyze method."""
         return self.analyze_market_data()
     
-    def analyze_market_data(self, days: int = None, period_desc: str = None):
+    def analyze_market_data(self, period: Optional[Period] = None):
         """Analyze market data and display performance information.
         
         Args:
-            days: Optional number of days to limit the analysis to
-            period_desc: Optional human-readable description of the period
+            period: Optional Period object to limit the analysis to
         """
-        if period_desc:
-            logger.info(f"Analyzing market performance ({period_desc})...")
+        if period and period.description:
+            logger.info(f"Analyzing market performance ({period.description})...")
         else:
             logger.info("Analyzing market performance (all historical data)...")
         
-        drawdowns = self.calculate_drawdowns(days=days)
+        drawdowns = self.calculate_drawdowns(period=period)
         
         if not drawdowns:
             logger.warning("No data found for analysis")

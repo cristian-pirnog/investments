@@ -59,8 +59,7 @@ def init(db_path, products_file, verbose, period):
     
     # Convert period (days) to years for the initializer
     # Round up to ensure at least 1 year for sub-year periods
-    days, description = period
-    years = max(1, (days + 364) // 365) if days else 5
+    years = max(1, (period.days + 364) // 365) if period and period.days else 5
     
     with CLIContextManager(DatabaseInitializer, db_path, products_file) as initializer:
         initializer.initialize_database(years=years, verbose=verbose)
@@ -90,11 +89,8 @@ def cleanup(db_path, products_file):
 @period_option()
 def performance(db_path, period):
     """Calculate performance analysis including drawdown and recovery for each product."""
-    # Period is already parsed by the callback in period_option
-    days, description = period
-    
     with CLIContextManager(MarketAnalyzer, db_path) as analyzer:
-        analyzer.analyze_market_data(days=days, period_desc=description)
+        analyzer.analyze_market_data(period=period)
 
 
 @analyse.command()
@@ -125,17 +121,14 @@ def plot(db_path, period, product):
     PRODUCT: Optional product symbol (e.g., AAPL, TSLA).
              If not provided, you'll be prompted to select from available products.
     """
-    # Period is already parsed by the callback in period_option
-    period_days, period_desc = period
-    
-    plot_prices_cmd(product, db_path, period_days, period_desc)
+    plot_prices_cmd(product, db_path, period)
 
 
 @cli.command()
 @db_path_option()
-@click.option('--min-drawdown', type=float, default=None, 
+@click.option('--min-drawdown', type=float, default=10, 
               help='Minimum drawdown percentage to include products (e.g., 10 for 10%)')
-@click.option('--min-recovery', type=float, default=None,
+@click.option('--min-recovery', type=float, default=5,
               help='Minimum recovery percentage to include products (e.g., 20 for 20%)')
 @period_option()
 @click.option('-o', '--output', default='outputs/report.html',
@@ -158,16 +151,12 @@ def report(db_path, min_drawdown, min_recovery, period, output, verbose):
     if min_drawdown is None and min_recovery is None:
         min_drawdown = 5.0  # Default: include products with at least 5% drawdown
     
-    # Period is already parsed by the callback in period_option
-    period_days, period_desc = period
-    
     with CLIContextManager(ReportGenerator, db_path) as generator:
         generator.generate_html_report(
             output_file=output,
             min_drawdown=min_drawdown,
             min_recovery=min_recovery,
-            period_days=period_days,
-            period_desc=period_desc
+            period=period
         )
 
 

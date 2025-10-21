@@ -15,6 +15,7 @@ from tabulate import tabulate
 
 from market_data import MarketData
 from common.logging_utils import get_logger
+from common.cli_utils import Period
 
 logger = get_logger()
 
@@ -136,17 +137,17 @@ class PricePlotter:
                 print("\nCancelled")
                 return None
     
-    def plot_product_prices(self, product: str, period_days: int = None, period_desc: str = None):
+    def plot_product_prices(self, product: str, period: Optional[Period] = None):
         """Plot price history for a product.
         
         Args:
             product: Product symbol to plot
-            period_days: Optional number of days to limit the plot to
-            period_desc: Optional human-readable description of the period
+            period: Optional Period object to limit the plot to
         """
         logger.debug(f"Fetching price data for {product}...")
         
         # Get price history
+        period_days = period.days if period else None
         df = self.market_data.get_product_price_history(product, days=period_days)
         
         print(tabulate(df, tablefmt="rounded_grid"))
@@ -165,8 +166,8 @@ class PricePlotter:
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8), gridspec_kw={'height_ratios': [3, 1]})
         
         # Title includes time period if specified
-        if period_desc:
-            title = f'{product} - Price History ({period_desc})'
+        if period and period.description:
+            title = f'{product} - Price History ({period.description})'
         else:
             title = f'{product} - Price History (All Time)'
         fig.suptitle(title, fontsize=16, fontweight='bold')
@@ -274,14 +275,13 @@ class PricePlotter:
         plt.show()
 
 
-def plot_prices_cmd(product: Optional[str], db_path: str, period_days: int = None, period_desc: str = None):
+def plot_prices_cmd(product: Optional[str], db_path: str, period: Optional[Period] = None):
     """Command function to plot product prices.
     
     Args:
         product: Optional product symbol. If None, prompt user for selection
         db_path: Path to the database file
-        period_days: Optional number of days to limit the plot to
-        period_desc: Optional human-readable description of the period
+        period: Optional Period object to limit the plot to
     """
     market_data = MarketData(db_path)
     market_data.connect_db()
@@ -312,7 +312,7 @@ def plot_prices_cmd(product: Optional[str], db_path: str, period_days: int = Non
                 sys.exit(1)
         
         # Plot the product
-        plotter.plot_product_prices(product, period_days, period_desc)
+        plotter.plot_product_prices(product, period)
         logger.debug("✅ Plot completed!")
         
     finally:

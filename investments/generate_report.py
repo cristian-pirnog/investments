@@ -7,7 +7,7 @@ Generates HTML reports with performance analysis and price plots.
 
 import os
 from datetime import datetime
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Optional
 import matplotlib
 matplotlib.use('Agg')  # Use non-interactive backend
 import matplotlib.pyplot as plt
@@ -16,6 +16,7 @@ from analyse_performance import MarketAnalyzer
 from plot_prices import PricePlotter
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
+from common.cli_utils import Period
 
 logger = get_logger()
 
@@ -71,18 +72,18 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         return filtered
     
-    def save_plot_to_file(self, product: str, output_path: str, period_days: int = None, period_desc: str = None):
+    def save_plot_to_file(self, product: str, output_path: str, period: Optional[Period] = None):
         """Generate and save a price plot to file.
         
         Args:
             product: Product symbol
             output_path: Path to save the plot
-            period_days: Optional number of days to limit the plot to
-            period_desc: Optional human-readable description of the period
+            period: Optional Period object to limit the plot to
         """
         plotter = PricePlotter(self.market_data)
         
         # Get price history
+        period_days = period.days if period else None
         df = self.market_data.get_product_price_history(product, days=period_days)
         
         if df.empty:
@@ -96,8 +97,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         fig, ax = plt.subplots(figsize=(12, 6))
         
         # Title includes time period if specified
-        if period_desc:
-            title = f'{product} - Price History ({period_desc})'
+        if period and period.description:
+            title = f'{product} - Price History ({period.description})'
         else:
             title = f'{product} - Price History (All Time)'
         ax.set_title(title, fontsize=14, fontweight='bold')
@@ -142,18 +143,16 @@ class ReportGenerator(BaseMarketAnalyzer):
         return True
     
     def generate_html_report(self, output_file: str, 
-                            min_drawdown: float = None, 
-                            min_recovery: float = None,
-                            period_days: int = None,
-                            period_desc: str = None):
+                            min_drawdown: float, 
+                            min_recovery: float,
+                            period: Optional[Period] = None):
         """Generate HTML report with performance analysis and plots.
         
         Args:
             output_file: Path to output HTML file
-            min_drawdown: Minimum drawdown percentage to include products
-            min_recovery: Minimum recovery percentage to include products
-            period_days: Optional number of days to limit analysis to
-            period_desc: Optional human-readable description of the period
+            min_drawdown: Minimum drawdown percentage to include products (can be None)
+            min_recovery: Minimum recovery percentage to include products (can be None)
+            period: Optional Period object to limit analysis to
         """
         self.ensure_connection()
         self.analyzer.ensure_connection()
@@ -161,7 +160,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         logger.info("Generating HTML report...")
         
         # Get drawdown data
-        drawdowns = self.analyzer.calculate_drawdowns(days=period_days)
+        drawdowns = self.analyzer.calculate_drawdowns(period=period)
         
         if not drawdowns:
             logger.warning("No data found for analysis")
@@ -188,13 +187,14 @@ class ReportGenerator(BaseMarketAnalyzer):
             plot_filename = f"{product.replace('.', '_')}.png"
             plot_path = os.path.join(plots_dir, plot_filename)
             
-            if self.save_plot_to_file(product, plot_path, period_days, period_desc):
+            if self.save_plot_to_file(product, plot_path, period):
                 plot_files[product] = os.path.join('plots', plot_filename)
                 logger.info("\t✅")
             else:
                 logger.info("\t⚠️  No data")
         
         # Generate HTML
+        period_desc = period.description if period else None
         html_content = self._generate_html(filtered_products, plot_files, 
                                           min_drawdown, min_recovery, period_desc)
         

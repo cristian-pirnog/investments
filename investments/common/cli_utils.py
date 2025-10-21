@@ -8,7 +8,8 @@ Common Click decorators and options for CLI commands.
 import click
 import re
 from pathlib import Path
-from typing import Tuple, Optional
+from typing import Optional
+from dataclasses import dataclass
 
 
 def _curr_dir() -> Path:
@@ -21,8 +22,15 @@ DEFAULT_DB_PATH = f'{_curr_dir()}/resources/market_data.db'
 DEFAULT_PRODUCTS_FILE = f'{_curr_dir()}/resources/products.txt'
 
 
-def parse_period(ctx, param, value) -> Tuple[Optional[int], Optional[str]]:
-    """Parse a period string like '1y', '6m', '90d' into days and description.
+@dataclass
+class Period:
+    """Represents a time period with days and description."""
+    days: Optional[int] = None
+    description: Optional[str] = "Maximum period"
+
+
+def parse_period(ctx, param, value) -> Optional[Period]:
+    """Parse a period string like '1y', '6m', '90d' into a Period object.
     
     This is a Click callback function that automatically parses the period option.
     
@@ -33,14 +41,14 @@ def parse_period(ctx, param, value) -> Tuple[Optional[int], Optional[str]]:
                Suffixes: y (years), m (months), d (days)
     
     Returns:
-        Tuple of (days, description) where description is a human-readable string.
-        Returns (None, None) if no value provided.
+        Period object with days and description fields.
+        Returns None if no value provided.
         
     Raises:
         click.BadParameter: If the period string format is invalid
     """
     if not value:
-        return (None, None)
+        return None
     
     # Parse the period string
     match = re.match(r'^(\d+)([ymd])$', value.lower())
@@ -52,17 +60,18 @@ def parse_period(ctx, param, value) -> Tuple[Optional[int], Optional[str]]:
     num, suffix = match.groups()
     num = int(num)
     
+    # Convert to days and create description
     if suffix == 'y':
         days = num * 365
-        description = f"last {num} year{'s' if num > 1 else ''}"
+        description = f'{num} year{"s" if num > 1 else ""}'
     elif suffix == 'm':
         days = num * 30  # Approximate month as 30 days
-        description = f"last {num} month{'s' if num > 1 else ''}"
-    elif suffix == 'd':
+        description = f'{num} month{"s" if num > 1 else ""}'
+    else:  # suffix == 'd'
         days = num
-        description = f"last {num} day{'s' if num > 1 else ''}"
+        description = f'{num} day{"s" if num > 1 else ""}'
     
-    return (days, description)
+    return Period(days=days, description=description)
 
 
 def db_path_option(help_text: str = 'Path to the SQLite database file'):
