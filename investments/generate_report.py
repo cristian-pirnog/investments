@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""
+HTML Report Generation Module
+
+Generates HTML reports with performance analysis and price plots.
+"""
+
+import os
+from datetime import datetime
+from typing import Dict, List, Tuple
+import matplotlib
+matplotlib.use('Agg')  # Use non-interactive backend
+import matplotlib.pyplot as plt
+
+from analyse_performance import MarketAnalyzer
+from plot_prices import PricePlotter
+from common.base_analyzer import BaseMarketAnalyzer
+from common.logging_utils import get_logger
+
+logger = get_logger()
+
+
+class ReportGenerator(BaseMarketAnalyzer):
+    """Generates HTML reports with performance metrics and price plots."""
+    
+    def __init__(self, db_path: str):
+        """Initialize report generator.
+        
+        Args:
+            db_path: Path to the SQLite database file
+        """
+        super().__init__(db_path)
+        self.analyzer = MarketAnalyzer(db_path)
+    
+    def analyze(self):
+        """Implementation of abstract analyze method."""
+        # Not used for report generation
+        pass
+    
+    def filter_products(self, drawdowns: Dict[str, Dict[str, float]], 
+                       min_drawdown: float, 
+                       min_recovery: float) -> List[Tuple[str, Dict[str, float]]]:
+        """Filter products based on drawdown and recovery thresholds.
+        
+        Args:
+            drawdowns: Dictionary of product drawdown data
+            min_drawdown: Minimum drawdown percentage to include (can be None)
+            min_recovery: Minimum recovery percentage to include (can be None)
+            
+        Returns:
+            List of (product, data) tuples that meet the criteria
+        """
+        filtered = []
+        
+        for product, data in drawdowns.items():
+            include = False
+            
+            # Include if drawdown exceeds threshold
+            if min_drawdown is not None and data['drawdown_percent'] >= min_drawdown:
+                include = True
+            
+            # Include if recovery exceeds threshold
+            if min_recovery is not None and data['recovery_percent'] >= min_recovery:
+                include = True
+            
+            if include:
+                filtered.append((product, data))
+        
+        # Sort by drawdown percentage (descending)
+        filtered.sort(key=lambda x: x[1]['drawdown_percent'], reverse=True)
+        
+        return filtered
+    
+    def save_plot_to_file(self, product: str, output_path: str, period_days: int = None, period_desc: str = None):
+        """Generate and save a price plot to file.
+        
+        Args:
+            product: Product symbol
+            output_path: Path to save the plot
+            period_days: Optional number of days to limit the plot to
+            period_desc: Optional human-readable description of the period
+        """
+        plotter = PricePlotter(self.market_data)
+        
+        # Get price history
+        df = self.market_data.get_product_price_history(product, days=period_days)
+        
+        if df.empty:
+            logger.warning(f"No price data found for {product}")
+            return False
+        
+        # Get performance statistics
+        stats = self.market_data.get_product_statistics(product, days=period_days)
+        
+        # Create figure
+        fig, ax = plt.subplots(figsize=(12, 6))
+        
+        # Title includes time period if specified
+        if period_desc:
+            title = f'{product} - Price History ({period_desc})'
+        else:
+            title = f'{product} - Price History (All Time)'
+        ax.set_title(title, fontsize=14, fontweight='bold')
+        
+        # Plot closing price
+        ax.plot(df['date'], df['close'], linewidth=2, color='#2E86AB', label='Close Price')
+        ax.set_xlabel('Date', fontsize=11)
+        ax.set_ylabel('Price ($)', fontsize=11)
+        ax.grid(True, alpha=0.3, linestyle='--')
+        ax.legend(loc='best', framealpha=0.9)
+        
+        # Add performance markers
+        if stats:
+            highest_close = stats.get('highest_close', 0)
+            latest_close = stats.get('latest_close', 0)
+            lowest_after_peak = stats.get('lowest_after_peak', 0)
+            
+            # Find the dates for peak and lowest prices
+            peak_row = df[df['close'] == highest_close].iloc[0] if not df[df['close'] == highest_close].empty else None
+            lowest_row = df[df['close'] == lowest_after_peak].iloc[0] if lowest_after_peak and not df[df['close'] == lowest_after_peak].empty else None
+            latest_row = df.iloc[-1]
+            
+            # Mark peak price
+            if peak_row is not None:
+                ax.plot(peak_row['date'], peak_row['close'], 'g^', markersize=10, 
+                       label='Peak', markeredgecolor='darkgreen', markeredgewidth=2)
+            
+            # Mark lowest price
+            if lowest_row is not None:
+                ax.plot(lowest_row['date'], lowest_row['close'], 'rv', markersize=10, 
+                       label='Lowest', markeredgecolor='darkred', markeredgewidth=2)
+            
+            # Mark latest price
+            ax.plot(latest_row['date'], latest_row['close'], 'o', color='gold', markersize=7, 
+                   label='Latest', markeredgecolor='orange', markeredgewidth=2)
+        
+        ax.legend(loc='best', framealpha=0.9)
+        plt.tight_layout()
+        plt.savefig(output_path, dpi=100, bbox_inches='tight')
+        plt.close(fig)
+        
+        return True
+    
+    def generate_html_report(self, output_file: str, 
+                            min_drawdown: float = None, 
+                            min_recovery: float = None,
+                            period_days: int = None,
+                            period_desc: str = None):
+        """Generate HTML report with performance analysis and plots.
+        
+        Args:
+            output_file: Path to output HTML file
+            min_drawdown: Minimum drawdown percentage to include products
+            min_recovery: Minimum recovery percentage to include products
+            period_days: Optional number of days to limit analysis to
+            period_desc: Optional human-readable description of the period
+        """
+        self.ensure_connection()
+        self.analyzer.ensure_connection()
+        
+        logger.info("Generating HTML report...")
+        
+        # Get drawdown data
+        drawdowns = self.analyzer.calculate_drawdowns(days=period_days)
+        
+        if not drawdowns:
+            logger.warning("No data found for analysis")
+            return
+        
+        # Filter products
+        filtered_products = self.filter_products(drawdowns, min_drawdown, min_recovery)
+        
+        if not filtered_products:
+            logger.warning(f"No products meet the criteria (drawdown >= {min_drawdown}% or recovery >= {min_recovery}%)")
+            return
+        
+        logger.info(f"Found {len(filtered_products)} products meeting criteria")
+        
+        # Create output directory for plots
+        output_dir = os.path.dirname(output_file) or '.'
+        plots_dir = os.path.join(output_dir, 'plots')
+        os.makedirs(plots_dir, exist_ok=True)
+        
+        # Generate plots and collect data
+        plot_files = {}
+        for product, data in filtered_products:
+            logger.info(f"Generating plot for {product}...", keep=True)
+            plot_filename = f"{product.replace('.', '_')}.png"
+            plot_path = os.path.join(plots_dir, plot_filename)
+            
+            if self.save_plot_to_file(product, plot_path, period_days, period_desc):
+                plot_files[product] = os.path.join('plots', plot_filename)
+                logger.info("\t✅")
+            else:
+                logger.info("\t⚠️  No data")
+        
+        # Generate HTML
+        html_content = self._generate_html(filtered_products, plot_files, 
+                                          min_drawdown, min_recovery, period_desc)
+        
+        # Write to file
+        with open(output_file, 'w') as f:
+            f.write(html_content)
+        
+        logger.info(f"\n✅ Report generated: {output_file}")
+        logger.info(f"   Products included: {len(filtered_products)}")
+        logger.info(f"   Plots generated: {len(plot_files)}")
+    
+    def _generate_html(self, products: List[Tuple[str, Dict[str, float]]], 
+                      plot_files: Dict[str, str],
+                      min_drawdown: float = None,
+                      min_recovery: float = None,
+                      period_desc: str = None) -> str:
+        """Generate HTML content for the report.
+        
+        Args:
+            products: List of (product, data) tuples
+            plot_files: Dictionary mapping product to plot file path
+            min_drawdown: Minimum drawdown threshold used
+            min_recovery: Minimum recovery threshold used
+            period_desc: Period description
+            
+        Returns:
+            HTML content as string
+        """
+        # Build filter criteria description
+        criteria = []
+        if min_drawdown is not None:
+            criteria.append(f"Drawdown ≥ {min_drawdown}%")
+        if min_recovery is not None:
+            criteria.append(f"Recovery ≥ {min_recovery}%")
+        criteria_str = " or ".join(criteria) if criteria else "All products"
+        
+        period_str = period_desc if period_desc else "All historical data"
+        
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Market Performance Report</title>
+    <style>
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }}
+        .header {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }}
+        .header h1 {{
+            margin: 0 0 10px 0;
+            font-size: 2.5em;
+        }}
+        .header .meta {{
+            opacity: 0.9;
+            font-size: 1.1em;
+        }}
+        .summary {{
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }}
+        .summary h2 {{
+            margin-top: 0;
+            color: #333;
+        }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }}
+        th {{
+            background: #667eea;
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }}
+        td {{
+            padding: 12px 15px;
+            border-bottom: 1px solid #f0f0f0;
+        }}
+        tr:hover {{
+            background-color: #f8f9fa;
+        }}
+        .product-section {{
+            background: white;
+            padding: 25px;
+            margin: 30px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }}
+        .product-section h2 {{
+            color: #667eea;
+            margin-top: 0;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }}
+        .product-stats {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }}
+        .stat-box {{
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+        }}
+        .stat-label {{
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 5px;
+        }}
+        .stat-value {{
+            font-size: 1.3em;
+            font-weight: bold;
+            color: #333;
+        }}
+        .plot-container {{
+            margin: 20px 0;
+            text-align: center;
+        }}
+        .plot-container img {{
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }}
+        .drawdown-high {{ color: #dc3545; }}
+        .drawdown-low {{ color: #28a745; }}
+        .recovery-high {{ color: #28a745; }}
+        .footer {{
+            text-align: center;
+            margin-top: 40px;
+            padding: 20px;
+            color: #666;
+            font-size: 0.9em;
+        }}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📊 Market Performance Report</h1>
+        <div class="meta">
+            <div>Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</div>
+            <div>Period: {period_str}</div>
+            <div>Filter: {criteria_str}</div>
+        </div>
+    </div>
+    
+    <div class="summary">
+        <h2>Performance Summary</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Peak Price</th>
+                    <th>Latest Price</th>
+                    <th>Lowest Price</th>
+                    <th>Drawdown %</th>
+                    <th>Recovery %</th>
+                </tr>
+            </thead>
+            <tbody>
+"""
+        
+        # Add table rows
+        for product, data in products:
+            drawdown_class = 'drawdown-high' if data['drawdown_percent'] >= 20 else 'drawdown-low'
+            recovery_class = 'recovery-high' if data['recovery_percent'] >= 20 else ''
+            
+            html += f"""                <tr>
+                    <td><strong>{product}</strong></td>
+                    <td>${data['highest_close']:.2f}</td>
+                    <td>${data['latest_close']:.2f}</td>
+                    <td>${data['lowest_after_peak']:.2f}</td>
+                    <td class="{drawdown_class}"><strong>{data['drawdown_percent']:.2f}%</strong></td>
+                    <td class="{recovery_class}"><strong>{data['recovery_percent']:.2f}%</strong></td>
+                </tr>
+"""
+        
+        html += """            </tbody>
+        </table>
+    </div>
+    
+    <h2 style="margin: 40px 0 20px 0; color: #333;">Product Details</h2>
+"""
+        
+        # Add individual product sections with plots
+        for product, data in products:
+            if product in plot_files:
+                html += f"""
+    <div class="product-section">
+        <h2>{product}</h2>
+        
+        <div class="product-stats">
+            <div class="stat-box">
+                <div class="stat-label">Peak Price</div>
+                <div class="stat-value">${data['highest_close']:.2f}</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Latest Price</div>
+                <div class="stat-value">${data['latest_close']:.2f}</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Lowest Price</div>
+                <div class="stat-value">${data['lowest_after_peak']:.2f}</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Drawdown</div>
+                <div class="stat-value" style="color: #dc3545;">{data['drawdown_percent']:.2f}%</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Recovery</div>
+                <div class="stat-value" style="color: #28a745;">{data['recovery_percent']:.2f}%</div>
+            </div>
+        </div>
+        
+        <div class="plot-container">
+            <img src="{plot_files[product]}" alt="{product} price chart">
+        </div>
+    </div>
+"""
+        
+        html += """
+    <div class="footer">
+        <p>Generated by Market Watcher • Performance metrics based on historical closing prices</p>
+    </div>
+</body>
+</html>
+"""
+        
+        return html
+
+
+# CLI functionality has been moved to main.py

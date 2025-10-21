@@ -350,3 +350,64 @@ Minimum covariance: 0.008932
 Covariance matrix heatmap saved as: outputs/covariance_matrix_252days.png
 ✅ Covariance analysis completed!
 ```
+
+### Generate HTML Report
+
+Generate an HTML report with performance analysis and price plots for products meeting specific criteria:
+
+```bash
+# Default: products with at least 5% drawdown
+python investments/main.py report
+
+# Products with at least 10% drawdown
+python investments/main.py report --min-drawdown 10
+
+# Products with at least 20% recovery
+python investments/main.py report --min-recovery 20
+
+# Combined filters with custom period and output
+python investments/main.py report --min-drawdown 15 --min-recovery 25 --period 1y -o my_report.html
+```
+
+**Options:**
+- `--min-drawdown`: Minimum drawdown percentage to include products (e.g., `10` for 10%)
+- `--min-recovery`: Minimum recovery percentage to include products (e.g., `20` for 20%)
+- `--period`: Limit analysis to a specific period (e.g., `1y`, `6m`, `90d`). Default: all historical data
+- `-o, --output`: Output HTML file path (default: `outputs/report.html`)
+- `--db-path`: Path to the database file
+- `-v, --verbose`: Print detailed information during generation
+
+**Report Contents:**
+- Performance summary table with all filtered products
+- Individual product sections with:
+  - Key statistics (peak, latest, lowest prices, drawdown %, recovery %)
+  - Price history plot with visual markers for peak, lowest, and latest prices
+- Responsive HTML design with modern styling
+- Plots saved to `plots/` subdirectory relative to the report file
+
+**Pixi shortcuts:**
+```bash
+pixi run report                    # Generate report (default: 5% drawdown)
+pixi run report-10                 # Generate report (10% drawdown filter)
+pixi run report-recovery           # Generate report (20% recovery filter)
+```
+
+**Example output:**
+```bash
+$ pixi run report --min-drawdown 10 --period 6m
+Generating HTML report...
+Found 2 products meeting criteria
+Generating plot for ONON...        ✅
+Generating plot for UBSG.SW...     ✅
+
+✅ Report generated: outputs/report.html
+   Products included: 2
+   Plots generated: 2
+```
+
+The generated HTML report includes:
+- A header with generation time, period, and filter criteria
+- A sortable performance table
+- Individual sections for each product with detailed statistics and price charts
+- Professional styling with responsive design
+

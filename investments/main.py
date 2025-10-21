@@ -17,6 +17,7 @@ from update import MarketUpdater
 from analyse_performance import MarketAnalyzer
 from analyse_covmat import MarketStatistics
 from plot_prices import plot_prices_cmd
+from generate_report import ReportGenerator
 
 # Import CLI utilities
 from common.cli_utils import db_path_option, common_db_options, period_option
@@ -128,6 +129,46 @@ def plot(db_path, period, product):
     period_days, period_desc = period
     
     plot_prices_cmd(product, db_path, period_days, period_desc)
+
+
+@cli.command()
+@db_path_option()
+@click.option('--min-drawdown', type=float, default=None, 
+              help='Minimum drawdown percentage to include products (e.g., 10 for 10%)')
+@click.option('--min-recovery', type=float, default=None,
+              help='Minimum recovery percentage to include products (e.g., 20 for 20%)')
+@period_option()
+@click.option('-o', '--output', default='outputs/report.html',
+              help='Output HTML file path (default: outputs/report.html)')
+@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during generation')
+def report(db_path, min_drawdown, min_recovery, period, output, verbose):
+    """Generate an HTML report with performance analysis and price plots.
+    
+    Filters products based on drawdown and recovery thresholds, then generates
+    an HTML report with a performance table and individual price plots.
+    
+    Examples:
+        market-watcher report --min-drawdown 10
+        market-watcher report --min-recovery 20 --period 1y
+        market-watcher report --min-drawdown 15 --min-recovery 25 -o my_report.html
+    """
+    setup_logging(verbose)
+    
+    # If no criteria specified, use defaults
+    if min_drawdown is None and min_recovery is None:
+        min_drawdown = 5.0  # Default: include products with at least 5% drawdown
+    
+    # Period is already parsed by the callback in period_option
+    period_days, period_desc = period
+    
+    with CLIContextManager(ReportGenerator, db_path) as generator:
+        generator.generate_html_report(
+            output_file=output,
+            min_drawdown=min_drawdown,
+            min_recovery=min_recovery,
+            period_days=period_days,
+            period_desc=period_desc
+        )
 
 
 if __name__ == "__main__":
