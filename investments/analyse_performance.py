@@ -100,21 +100,7 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         headers = ["Product", "Peak $", "Latest $", "Lowest $", "Drawdown %", "Recovery %"]
         logger.info("\n=== Performance Analysis ===")
         print(tabulate(table_data, headers=headers, tablefmt="rounded_grid"))
-        
-        # Summary statistics
-        total_products = len(drawdowns)
-        avg_drawdown = sum(data['drawdown_percent'] for data in drawdowns.values()) / total_products
-        max_drawdown = max(data['drawdown_percent'] for data in drawdowns.values())
-        min_drawdown = min(data['drawdown_percent'] for data in drawdowns.values())
-        avg_recovery = sum(data['recovery_percent'] for data in drawdowns.values()) / total_products
-        
-        logger.info("\n=== Summary ===")
-        logger.info(f"Total products analyzed: {total_products}")
-        logger.info(f"Average drawdown: {avg_drawdown:.2f}%")
-        logger.info(f"Maximum drawdown: {max_drawdown:.2f}%")
-        logger.info(f"Minimum drawdown: {min_drawdown:.2f}%")
-        logger.info(f"Average recovery: {avg_recovery:.2f}%")
-        
+                
         logger.info("\n✅ Performance analysis completed!")
 
 

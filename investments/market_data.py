@@ -7,7 +7,7 @@ Handles all database operations and data fetching for market analysis.
 
 import sqlite3
 import pandas as pd
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 import sys
 from typing import List, Dict
 
@@ -255,7 +255,7 @@ class MarketData:
         CREATE TABLE IF NOT EXISTS market_data (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             productId TEXT NOT NULL,
-            date TEXT NOT NULL,
+            date DATE NOT NULL,
             open REAL,
             close REAL,
             volume INTEGER,
@@ -289,7 +289,7 @@ class MarketData:
         cursor = self.conn.cursor()
         records_added = 0
         
-        for date, row in data.iterrows():
+        for dt, row in data.iterrows():
             try:
                 cursor.execute("""
                     INSERT OR REPLACE INTO market_data 
@@ -297,35 +297,36 @@ class MarketData:
                     VALUES (?, ?, ?, ?, ?)
                 """, (
                     symbol,
-                    date.strftime('%Y-%m-%d'),
+                    dt.strftime('%Y-%m-%d'),
                     float(row['Open']),
                     float(row['Close']),
                     int(row['Volume'])
                 ))
                 records_added += 1
             except Exception as e:
-                logger.error(f"Error storing data for {symbol} on {date}:\n\t\t{e}")
+                logger.error(f"Error storing data for {symbol} on {dt}:\n\t\t{e}")
                 continue
         
         self.conn.commit()
         logger.debug(f"\tStored {records_added} records for {symbol}")
         return records_added
     
-    def get_latest_date_for_product(self, symbol: str) -> str:
+    def get_latest_date_for_product(self, symbol: str) -> date:
         """Get the latest date for a given product in the database.
         
         Args:
             symbol: Product symbol
             
         Returns:
-            Latest date as string, or "1900-01-01" if no data exists
+            Latest date as date object, or date(1900, 1, 1) if no data exists
         """
         cursor = self.conn.cursor()
         cursor.execute("""
             SELECT MAX(date) FROM market_data WHERE productId = ?
         """, (symbol,))
         result = cursor.fetchone()[0]
-        return result if result else "1900-01-01"
+        # Convert string to date object
+        return datetime.strptime(result if result else '1900-01-01', '%Y-%m-%d').date()
     
     def print_database_summary(self):
         """Print a comprehensive summary of the data in the database."""

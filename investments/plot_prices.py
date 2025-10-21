@@ -9,11 +9,73 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from typing import Optional
 import sys
+from difflib import get_close_matches
+
+from tabulate import tabulate
 
 from market_data import MarketData
 from common.logging_utils import get_logger
 
 logger = get_logger()
+
+
+def resolve_product_name(product_input: str, all_products: list) -> Optional[str]:
+    """Resolve a product name using exact match, case-insensitive match, or fuzzy matching.
+    
+    Args:
+        product_input: User input for product name
+        all_products: List of all available product names
+        
+    Returns:
+        Resolved product name, or None if user cancels
+    """
+    # Try exact match first
+    if product_input in all_products:
+        return product_input
+    
+    # Try case-insensitive exact match
+    product_upper = product_input.upper()
+    for p in all_products:
+        if p.upper() == product_upper:
+            return p
+    
+    # Try fuzzy matching
+    upper_to_original = {p.upper(): p for p in all_products}
+    upper_products = list(upper_to_original.keys())
+    
+    # Find close matches in uppercase
+    close_matches_upper = get_close_matches(product_upper, upper_products, n=5, cutoff=0.5)
+    
+    # Convert back to original case
+    close_matches = [upper_to_original[m] for m in close_matches_upper]
+    
+    if not close_matches:
+        return None
+    
+    # If only one match, use it
+    if len(close_matches) == 1:
+        return close_matches[0]
+    
+    # Multiple matches - let user choose
+    logger.info(f"Product '{product_input}' not found. Did you mean one of these?")
+    for i, match in enumerate(close_matches, 1):
+        logger.info(f"  {i}. {match}")
+    
+    try:
+        choice = input("\nEnter the number of your choice (or press Enter to cancel): ").strip()
+        if choice:
+            idx = int(choice) - 1
+            if 0 <= idx < len(close_matches):
+                return close_matches[idx]
+            else:
+                logger.error("Invalid selection")
+                return None
+        else:
+            return None
+    except (ValueError, KeyboardInterrupt, EOFError):
+        if isinstance(sys.exc_info()[0], (KeyboardInterrupt, EOFError)):
+            print("\nCancelled")
+        return None
 
 
 class PricePlotter:
@@ -62,21 +124,12 @@ class PricePlotter:
                         print(f"Please enter a number between 1 and {len(products)}")
                         continue
                 except ValueError:
-                    # Not a number, try to match product name
-                    # Check for exact match (case-insensitive)
-                    for product in products:
-                        if product.upper() == selection.upper():
-                            return product
-                    
-                    # Check for partial match
-                    matches = [p for p in products if selection.upper() in p.upper()]
-                    if len(matches) == 1:
-                        return matches[0]
-                    elif len(matches) > 1:
-                        print(f"Ambiguous selection. Matches: {', '.join(matches)}")
-                        continue
+                    # Not a number, try to match product name using fuzzy matching
+                    resolved = resolve_product_name(selection, products)
+                    if resolved:
+                        return resolved
                     else:
-                        print(f"Product '{selection}' not found")
+                        print(f"Product '{selection}' not found or selection cancelled")
                         continue
                         
             except (KeyboardInterrupt, EOFError):
@@ -96,6 +149,9 @@ class PricePlotter:
         # Get price history
         df = self.market_data.get_product_price_history(product, days=period_days)
         
+        print(tabulate(df, tablefmt="rounded_grid"))
+
+
         if df.empty:
             logger.warning(f"No price data found for {product}")
             return
@@ -241,9 +297,16 @@ def plot_prices_cmd(product: Optional[str], db_path: str, period_days: int = Non
                 logger.debug("No product selected")
                 return
         else:
-            # Verify product exists
+            # Verify product exists and resolve using fuzzy matching if needed
             all_products = market_data.get_all_products()
-            if product not in all_products:
+            original_product = product
+            resolved_product = resolve_product_name(product, all_products)
+            
+            if resolved_product:
+                product = resolved_product
+                if product != original_product:
+                    logger.info(f"Selected: {product}\n")
+            else:
                 logger.error(f"Product '{product}' not found in database")
                 logger.debug(f"Available products: {', '.join(sorted(all_products))}")
                 sys.exit(1)

@@ -8,8 +8,9 @@ Common functionality for fetching data from Yahoo Finance.
 import yfinance as yf
 import pandas as pd
 from datetime import datetime, timedelta
-from curl_cffi import requests
 from typing import Optional
+from dataclasses import dataclass
+from curl_cffi import requests
 
 from .logging_utils import get_logger
 
@@ -25,7 +26,7 @@ class YahooFinanceClient:
         Args:
             verbose: If True, print detailed information during operations
         """
-        self.session = requests.Session(impersonate="chrome")
+        self.session = Session(impersonate="chrome")
     
     def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
         """
@@ -89,3 +90,24 @@ class YahooFinanceClient:
         """Close the session (cleanup method)."""
         if hasattr(self.session, 'close'):
             self.session.close()
+
+
+# The code below is a workaround for the mismatch between yfinance and curl-cffi
+# when retrieving cookies. In the file yfinance/data.py the cookies are expected to
+# be convertible to a list of objects (via the list() function) with fields 'name'
+# and 'value', while the Cookies object returned by curl-cffi's Session::get() method,
+# when converted to list only has 'str' elements.
+# The wrapper class below makes the appropriate conversion.
+class Session(requests.Session):
+    def __init__(self, curl = None, thread = None, use_thread_local_curl = True, **kwargs):
+        super().__init__(curl, thread, use_thread_local_curl, **kwargs)
+
+    def get(self, *args, **kwargs):
+        response = super().get(*args, **kwargs)
+        response.cookies = [Cookie(k, v) for k, v in dict(response.cookies).items()]
+        return response
+
+@dataclass
+class Cookie():
+    name: str
+    value: str

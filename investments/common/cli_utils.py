@@ -83,6 +83,7 @@ def period_option(default: str = None, help_text: str = 'Limit to period (e.g., 
         help_text: Help text for the option
     """
     return click.option(
+        '-p',
         '--period',
         default=default,
         type=str,

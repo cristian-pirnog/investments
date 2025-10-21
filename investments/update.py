@@ -42,7 +42,7 @@ class MarketUpdater:
         return self.yahoo_client.fetch_recent_data(symbol, start_date)
     
     
-    def update_market_data(self, verbose: bool):
+    def update_market_data(self):
         """Update market data for all products."""
         logger.info("Updating market data\n")
         
@@ -72,13 +72,14 @@ class MarketUpdater:
                 
                 # Check if the next fetch date would be in the future
                 # fetch_recent_data adds 1 day to avoid duplicates
-                next_date = datetime.strptime(latest_date, '%Y-%m-%d') + timedelta(days=1)
-                if next_date.date() >= datetime.now().date():
+                next_date = latest_date + timedelta(days=1)
+                if next_date >= datetime.now().date():
                     logger.debug(f"Data is current for {symbol}")
                     logger.info("\t✅ Succeeded (already up to date)")
                     continue
                 
-                recent_data = self.fetch_recent_data(symbol, latest_date)
+                # Convert date to string for Yahoo Finance API
+                recent_data = self.fetch_recent_data(symbol, latest_date.strftime('%Y-%m-%d'))
                 
                 if recent_data.empty:
                     logger.debug(f"No updates needed for {symbol}")

@@ -72,7 +72,7 @@ def update(db_path, products_file, verbose):
     """Update the database with the latest market data."""
     setup_logging(verbose)
     with CLIContextManager(MarketUpdater, db_path, products_file) as updater:
-        updater.update_market_data(verbose)
+        updater.update_market_data()
 
 
 @cli.command()
