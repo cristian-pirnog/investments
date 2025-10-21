@@ -134,6 +134,40 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         return True
     
+    def _get_date_range(self, period: Optional[Period] = None) -> tuple:
+        """Get the date range for the report.
+        
+        Args:
+            period: Optional Period object to limit the date range
+            
+        Returns:
+            Tuple of (start_date, end_date) as strings, or (None, None) if no data
+        """
+        cursor = self.market_data.conn.cursor()
+        
+        if period and period.days:
+            # Get date range for the specified period
+            cursor.execute("""
+                SELECT 
+                    MIN(date) as start_date,
+                    MAX(date) as end_date
+                FROM market_data
+                WHERE date >= date('now', '-' || ? || ' days')
+            """, (period.days,))
+        else:
+            # Get full date range
+            cursor.execute("""
+                SELECT 
+                    MIN(date) as start_date,
+                    MAX(date) as end_date
+                FROM market_data
+            """)
+        
+        result = cursor.fetchone()
+        if result and result[0] and result[1]:
+            return (result[0], result[1])
+        return (None, None)
+    
     def generate_html_report(self, output_file: str, 
                             min_drawdown: float, 
                             min_recovery: float,
@@ -185,10 +219,13 @@ class ReportGenerator(BaseMarketAnalyzer):
             else:
                 logger.info("\t⚠️  No data")
         
+        # Get date range from the database
+        date_range = self._get_date_range(period)
+        
         # Generate HTML
         period_desc = period.description if period else None
         html_content = self._generate_html(filtered_products, plot_files, 
-                                          min_drawdown, min_recovery, period_desc)
+                                          min_drawdown, min_recovery, period_desc, date_range)
         
         # Write to file
         with open(output_file, 'w') as f:
@@ -202,7 +239,8 @@ class ReportGenerator(BaseMarketAnalyzer):
                       plot_files: Dict[str, str],
                       min_drawdown: float = None,
                       min_recovery: float = None,
-                      period_desc: str = None) -> str:
+                      period_desc: str = None,
+                      date_range: tuple = None) -> str:
         """Generate HTML content for the report.
         
         Args:
@@ -211,6 +249,7 @@ class ReportGenerator(BaseMarketAnalyzer):
             min_drawdown: Minimum drawdown threshold used
             min_recovery: Minimum recovery threshold used
             period_desc: Period description
+            date_range: Tuple of (start_date, end_date) as strings
             
         Returns:
             HTML content as string
@@ -351,6 +390,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         <div class="meta">
             <div>Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</div>
             <div>Period: {period_str}</div>
+            {f'<div>Date Range: {date_range[0]} to {date_range[1]}</div>' if date_range and date_range[0] else ''}
             <div>Filter: {criteria_str}</div>
         </div>
     </div>

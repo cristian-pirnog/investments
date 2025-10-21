@@ -167,7 +167,7 @@ class MarketData:
             'peak_date': peak_date
         }
     
-    def get_price_data_for_period(self, days: int = 252) -> pd.DataFrame:
+    def get_price_data_for_period(self, days: int) -> pd.DataFrame:
         """Get market price data for the specified number of days.
         
         Args:
