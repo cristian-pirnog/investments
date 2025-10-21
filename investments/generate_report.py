@@ -45,8 +45,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         Args:
             drawdowns: Dictionary of product drawdown data
-            min_drawdown: Minimum drawdown percentage to include (can be None)
-            min_recovery: Minimum recovery percentage to include (can be None)
+            min_drawdown: Minimum drawdown percentage to include (required)
+            min_recovery: Minimum recovery percentage to include (required)
             
         Returns:
             List of (product, data) tuples that meet the criteria
@@ -54,17 +54,9 @@ class ReportGenerator(BaseMarketAnalyzer):
         filtered = []
         
         for product, data in drawdowns.items():
-            include = False
-            
-            # Include if drawdown exceeds threshold
-            if min_drawdown is not None and data['drawdown_percent'] >= min_drawdown:
-                include = True
-            
-            # Include if recovery exceeds threshold
-            if min_recovery is not None and data['recovery_percent'] >= min_recovery:
-                include = True
-            
-            if include:
+            # Include if drawdown exceeds threshold OR recovery exceeds threshold
+            if (data['drawdown_percent'] >= min_drawdown or 
+                data['recovery_percent'] >= min_recovery):
                 filtered.append((product, data))
         
         # Sort by drawdown percentage (descending)

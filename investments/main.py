@@ -127,9 +127,9 @@ def plot(db_path, period, product):
 @cli.command()
 @db_path_option()
 @click.option('--min-drawdown', type=float, default=10, 
-              help='Minimum drawdown percentage to include products (e.g., 10 for 10%)')
+              help='Minimum drawdown percentage to include products (default: 10)')
 @click.option('--min-recovery', type=float, default=5,
-              help='Minimum recovery percentage to include products (e.g., 20 for 20%)')
+              help='Minimum recovery percentage to include products (default: 5)')
 @period_option()
 @click.option('-o', '--output', default='outputs/report.html',
               help='Output HTML file path (default: outputs/report.html)')
@@ -146,10 +146,6 @@ def report(db_path, min_drawdown, min_recovery, period, output, verbose):
         market-watcher report --min-drawdown 15 --min-recovery 25 -o my_report.html
     """
     setup_logging(verbose)
-    
-    # If no criteria specified, use defaults
-    if min_drawdown is None and min_recovery is None:
-        min_drawdown = 5.0  # Default: include products with at least 5% drawdown
     
     with CLIContextManager(ReportGenerator, db_path) as generator:
         generator.generate_html_report(
