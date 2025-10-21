@@ -413,13 +413,25 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Add table rows
         for product, data in products:
+            # Color drawdown cell red only if it exceeds threshold
+            if data['drawdown_percent'] >= min_drawdown:
+                drawdown_style = 'style="background-color: #ffebee; color: #c62828;"'
+            else:
+                drawdown_style = 'style="color: #000;"'
+            
+            # Color recovery cell green only if it exceeds threshold
+            if data['recovery_percent'] >= min_recovery:
+                recovery_style = 'style="background-color: #e8f5e9; color: #2e7d32;"'
+            else:
+                recovery_style = 'style="color: #000;"'
+            
             html += f"""                <tr>
                     <td><strong>{product}</strong></td>
                     <td>${data['highest_close']:.2f}</td>
                     <td>${data['latest_close']:.2f}</td>
                     <td>${data['lowest_after_peak']:.2f}</td>
-                    <td style="background-color: #ffebee; color: #c62828;"><strong>{data['drawdown_percent']:.2f}%</strong></td>
-                    <td style="background-color: #e8f5e9; color: #2e7d32;"><strong>{data['recovery_percent']:.2f}%</strong></td>
+                    <td {drawdown_style}><strong>{data['drawdown_percent']:.2f}%</strong></td>
+                    <td {recovery_style}><strong>{data['recovery_percent']:.2f}%</strong></td>
                 </tr>
 """
         
