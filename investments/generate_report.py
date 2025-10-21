@@ -373,16 +373,13 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Add table rows
         for product, data in products:
-            drawdown_class = 'drawdown-high' if data['drawdown_percent'] >= 20 else 'drawdown-low'
-            recovery_class = 'recovery-high' if data['recovery_percent'] >= 20 else ''
-            
             html += f"""                <tr>
                     <td><strong>{product}</strong></td>
                     <td>${data['highest_close']:.2f}</td>
                     <td>${data['latest_close']:.2f}</td>
                     <td>${data['lowest_after_peak']:.2f}</td>
-                    <td class="{drawdown_class}"><strong>{data['drawdown_percent']:.2f}%</strong></td>
-                    <td class="{recovery_class}"><strong>{data['recovery_percent']:.2f}%</strong></td>
+                    <td style="background-color: #ffebee; color: #c62828;"><strong>{data['drawdown_percent']:.2f}%</strong></td>
+                    <td style="background-color: #e8f5e9; color: #2e7d32;"><strong>{data['recovery_percent']:.2f}%</strong></td>
                 </tr>
 """
         
