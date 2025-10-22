@@ -7,6 +7,7 @@ Handles performance analysis including drawdown and recovery metrics for market 
 
 from typing import Dict, Optional
 from tabulate import tabulate
+import numpy as np
 
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
@@ -60,6 +61,72 @@ class MarketAnalyzer(BaseMarketAnalyzer):
                 }
         
         return drawdowns
+    
+    def calculate_volatilities(self, period: Optional[Period] = None, volatility_days: int = 252) -> Dict[str, Dict[str, float]]:
+        """Calculate annualized volatility for each product in the database.
+        
+        Args:
+            period: Optional Period object to limit the analysis to (for drawdown/recovery calculation)
+            volatility_days: Number of days to use for volatility calculation (default: 252 = 1 year)
+        
+        Returns:
+            Dictionary mapping product to metrics including volatility and drawdown/recovery stats
+        """
+        self.ensure_connection()
+        
+        # Get all products
+        products = self.market_data.get_all_products()
+        
+        metrics = {}
+        
+        for product in products:
+            # Get price history for volatility calculation (always use volatility_days)
+            df = self.market_data.get_product_price_history(product, days=volatility_days)
+            
+            if df.empty or len(df) < 2:
+                continue
+            
+            # Calculate daily returns
+            returns = df['close'].pct_change().dropna()
+            
+            if len(returns) < 2:
+                continue
+            
+            # Calculate annualized volatility (standard deviation of returns * sqrt(252))
+            daily_volatility = returns.std()
+            annualized_volatility = daily_volatility * np.sqrt(252)
+            volatility_percent = annualized_volatility * 100  # Convert to percentage
+            
+            # Also get drawdown/recovery statistics for the specified period
+            days = period.days if period else None
+            stats = self.market_data.get_product_statistics(product, days=days)
+            
+            if stats:
+                highest_close = stats['highest_close']
+                latest_close = stats['latest_close']
+                lowest_after_peak = stats.get('lowest_after_peak', latest_close)
+                
+                # Calculate drawdown as difference between highest and latest
+                drawdown_amount = highest_close - latest_close
+                drawdown_percent = (drawdown_amount / highest_close) * 100
+                
+                # Calculate recovery from lowest point to current price
+                recovery_amount = latest_close - lowest_after_peak
+                recovery_percent = (recovery_amount / lowest_after_peak) * 100 if lowest_after_peak > 0 else 0
+                
+                metrics[product] = {
+                    'volatility_percent': volatility_percent,
+                    'volatility_decimal': annualized_volatility,
+                    'highest_close': highest_close,
+                    'latest_close': latest_close,
+                    'lowest_after_peak': lowest_after_peak,
+                    'drawdown_amount': drawdown_amount,
+                    'drawdown_percent': drawdown_percent,
+                    'recovery_amount': recovery_amount,
+                    'recovery_percent': recovery_percent
+                }
+        
+        return metrics
     
     def analyze(self):
         """Implementation of abstract analyze method."""

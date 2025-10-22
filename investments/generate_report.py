@@ -38,29 +38,46 @@ class ReportGenerator(BaseMarketAnalyzer):
         # Not used for report generation
         pass
     
-    def filter_products(self, drawdowns: Dict[str, Dict[str, float]], 
+    def filter_products(self, metrics: Dict[str, Dict[str, float]], 
                        min_drawdown: float, 
                        min_recovery: float) -> List[Tuple[str, Dict[str, float]]]:
-        """Filter products based on drawdown and recovery thresholds.
+        """Filter products based on volatility-normalized drawdown and recovery thresholds.
         
         Args:
-            drawdowns: Dictionary of product drawdown data
-            min_drawdown: Minimum drawdown percentage to include (required)
-            min_recovery: Minimum recovery percentage to include (required)
+            metrics: Dictionary of product metrics including volatility, drawdown, and recovery
+            min_drawdown: Minimum volatility-normalized drawdown to include (required)
+            min_recovery: Minimum volatility-normalized recovery to include (required)
             
         Returns:
             List of (product, data) tuples that meet the criteria
         """
         filtered = []
         
-        for product, data in drawdowns.items():
-            # Include if drawdown exceeds threshold OR recovery exceeds threshold
-            if (data['drawdown_percent'] >= min_drawdown or 
-                data['recovery_percent'] >= min_recovery):
-                filtered.append((product, data))
+        for product, data in metrics.items():
+            # Calculate normalized metrics (dividing by volatility decimal, not percent)
+            # This gives us a ratio: how many "volatility units" the movement was
+            volatility_decimal = data['volatility_decimal']
+            
+            if volatility_decimal > 0:
+                # Convert drawdown_percent to decimal and normalize by volatility
+                drawdown_decimal = data['drawdown_percent'] / 100
+                normalized_drawdown = drawdown_decimal / volatility_decimal
+                
+                # Convert recovery_percent to decimal and normalize by volatility
+                recovery_decimal = data['recovery_percent'] / 100
+                normalized_recovery = recovery_decimal / volatility_decimal
+                
+                # Store normalized values for display
+                data['normalized_drawdown'] = normalized_drawdown
+                data['normalized_recovery'] = normalized_recovery
+                
+                # Include if normalized drawdown exceeds threshold OR normalized recovery exceeds threshold
+                if (normalized_drawdown >= min_drawdown or 
+                    normalized_recovery >= min_recovery):
+                    filtered.append((product, data))
         
-        # Sort by drawdown percentage (descending)
-        filtered.sort(key=lambda x: x[1]['drawdown_percent'], reverse=True)
+        # Sort by normalized drawdown (descending)
+        filtered.sort(key=lambda x: x[1]['normalized_drawdown'], reverse=True)
         
         return filtered
     
@@ -169,15 +186,15 @@ class ReportGenerator(BaseMarketAnalyzer):
         return (None, None)
     
     def generate_html_report(self, output_file: str, 
-                            min_drawdown: float, 
+                            min_drawdown: float,
                             min_recovery: float,
                             period: Optional[Period] = None):
         """Generate HTML report with performance analysis and plots.
         
         Args:
             output_file: Path to output HTML file
-            min_drawdown: Minimum drawdown percentage to include products (can be None)
-            min_recovery: Minimum recovery percentage to include products (can be None)
+            min_drawdown: Minimum volatility-normalized drawdown to include products
+            min_recovery: Minimum volatility-normalized recovery to include products
             period: Optional Period object to limit analysis to
         """
         self.ensure_connection()
@@ -185,18 +202,18 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         logger.info("Generating HTML report...")
         
-        # Get drawdown data
-        drawdowns = self.analyzer.calculate_drawdowns(period=period)
+        # Get metrics including volatility (always use 252 days for volatility calculation)
+        metrics = self.analyzer.calculate_volatilities(period=period, volatility_days=252)
         
-        if not drawdowns:
+        if not metrics:
             logger.warning("No data found for analysis")
             return
         
-        # Filter products
-        filtered_products = self.filter_products(drawdowns, min_drawdown, min_recovery)
+        # Filter products based on volatility-normalized drawdown and recovery
+        filtered_products = self.filter_products(metrics, min_drawdown, min_recovery)
         
         if not filtered_products:
-            logger.warning(f"No products meet the criteria (drawdown >= {min_drawdown}% or recovery >= {min_recovery}%)")
+            logger.warning(f"No products meet the criteria (normalized drawdown >= {min_drawdown} or normalized recovery >= {min_recovery})")
             return
         
         logger.info(f"Found {len(filtered_products)} products meeting criteria")
@@ -246,8 +263,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         Args:
             products: List of (product, data) tuples
             plot_files: Dictionary mapping product to plot file path
-            min_drawdown: Minimum drawdown threshold used
-            min_recovery: Minimum recovery threshold used
+            min_drawdown: Minimum normalized drawdown threshold used
+            min_recovery: Minimum normalized recovery threshold used
             period_desc: Period description
             date_range: Tuple of (start_date, end_date) as strings
             
@@ -257,9 +274,9 @@ class ReportGenerator(BaseMarketAnalyzer):
         # Build filter criteria description
         criteria = []
         if min_drawdown is not None:
-            criteria.append(f"Drawdown ≥ {min_drawdown}%")
+            criteria.append(f"Normalized Drawdown ≥ {min_drawdown:.2f}")
         if min_recovery is not None:
-            criteria.append(f"Recovery ≥ {min_recovery}%")
+            criteria.append(f"Normalized Recovery ≥ {min_recovery:.2f}")
         criteria_str = " or ".join(criteria) if criteria else "All products"
         
         period_str = period_desc if period_desc else "All historical data"
@@ -401,11 +418,14 @@ class ReportGenerator(BaseMarketAnalyzer):
             <thead>
                 <tr>
                     <th>Product</th>
+                    <th>Volatility (1Y)</th>
                     <th>Peak Price</th>
                     <th>Latest Price</th>
                     <th>Lowest Price</th>
                     <th>Drawdown %</th>
+                    <th>Normalized DD</th>
                     <th>Recovery %</th>
+                    <th>Normalized Rec</th>
                 </tr>
             </thead>
             <tbody>
@@ -413,25 +433,56 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Add table rows
         for product, data in products:
-            # Color drawdown cell red only if it exceeds threshold
-            if data['drawdown_percent'] >= min_drawdown:
+            # Color volatility cell based on magnitude
+            if data['volatility_percent'] >= 40:
+                volatility_style = 'style="background-color: #fff3e0; color: #e65100; font-weight: bold;"'
+            elif data['volatility_percent'] >= 25:
+                volatility_style = 'style="background-color: #e3f2fd; color: #1976d2; font-weight: bold;"'
+            else:
+                volatility_style = 'style="color: #000;"'
+            
+            # Color drawdown cell red if significant
+            if data['drawdown_percent'] >= 15:
                 drawdown_style = 'style="background-color: #ffebee; color: #c62828;"'
+            elif data['drawdown_percent'] >= 10:
+                drawdown_style = 'style="color: #e57373;"'
             else:
                 drawdown_style = 'style="color: #000;"'
             
-            # Color recovery cell green only if it exceeds threshold
-            if data['recovery_percent'] >= min_recovery:
+            # Color normalized drawdown based on threshold
+            if data['normalized_drawdown'] >= min_drawdown * 1.5:
+                norm_dd_style = 'style="background-color: #ffebee; color: #c62828; font-weight: bold;"'
+            elif data['normalized_drawdown'] >= min_drawdown:
+                norm_dd_style = 'style="color: #e57373; font-weight: bold;"'
+            else:
+                norm_dd_style = 'style="color: #000;"'
+            
+            # Color recovery cell green if significant
+            if data['recovery_percent'] >= 20:
                 recovery_style = 'style="background-color: #e8f5e9; color: #2e7d32;"'
+            elif data['recovery_percent'] >= 10:
+                recovery_style = 'style="color: #66bb6a;"'
             else:
                 recovery_style = 'style="color: #000;"'
             
+            # Color normalized recovery based on threshold
+            if data['normalized_recovery'] >= min_recovery * 1.5:
+                norm_rec_style = 'style="background-color: #e8f5e9; color: #2e7d32; font-weight: bold;"'
+            elif data['normalized_recovery'] >= min_recovery:
+                norm_rec_style = 'style="color: #66bb6a; font-weight: bold;"'
+            else:
+                norm_rec_style = 'style="color: #000;"'
+            
             html += f"""                <tr>
                     <td><strong>{product}</strong></td>
+                    <td {volatility_style}>{data['volatility_percent']:.2f}%</td>
                     <td>${data['highest_close']:.2f}</td>
                     <td>${data['latest_close']:.2f}</td>
                     <td>${data['lowest_after_peak']:.2f}</td>
-                    <td {drawdown_style}><strong>{data['drawdown_percent']:.2f}%</strong></td>
-                    <td {recovery_style}><strong>{data['recovery_percent']:.2f}%</strong></td>
+                    <td {drawdown_style}>{data['drawdown_percent']:.2f}%</td>
+                    <td {norm_dd_style}><strong>{data['normalized_drawdown']:.2f}</strong></td>
+                    <td {recovery_style}>{data['recovery_percent']:.2f}%</td>
+                    <td {norm_rec_style}><strong>{data['normalized_recovery']:.2f}</strong></td>
                 </tr>
 """
         
@@ -451,6 +502,10 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         <div class="product-stats">
             <div class="stat-box">
+                <div class="stat-label">Annualized Volatility (1Y)</div>
+                <div class="stat-value" style="color: #1976d2;">{data['volatility_percent']:.2f}%</div>
+            </div>
+            <div class="stat-box">
                 <div class="stat-label">Peak Price</div>
                 <div class="stat-value">${data['highest_close']:.2f}</div>
             </div>
@@ -467,8 +522,16 @@ class ReportGenerator(BaseMarketAnalyzer):
                 <div class="stat-value" style="color: #dc3545;">{data['drawdown_percent']:.2f}%</div>
             </div>
             <div class="stat-box">
+                <div class="stat-label">Normalized Drawdown</div>
+                <div class="stat-value" style="color: #c62828;">{data['normalized_drawdown']:.2f}</div>
+            </div>
+            <div class="stat-box">
                 <div class="stat-label">Recovery</div>
                 <div class="stat-value" style="color: #28a745;">{data['recovery_percent']:.2f}%</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Normalized Recovery</div>
+                <div class="stat-value" style="color: #2e7d32;">{data['normalized_recovery']:.2f}</div>
             </div>
         </div>
         
