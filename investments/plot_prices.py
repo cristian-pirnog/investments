@@ -153,11 +153,11 @@ class PricePlotter:
         print(tabulate(df, tablefmt="rounded_grid"))
 
 
-        if df.empty:
+        if df.is_empty():
             logger.warning(f"No price data found for {product}")
             return
         
-        logger.debug(f"Plotting {len(df)} data points from {df['date'].min().strftime('%Y-%m-%d')} to {df['date'].max().strftime('%Y-%m-%d')}")
+        logger.debug(f"Plotting {len(df)} data points from {df['date'].min().strftime('%Y-%m-%d') if not df.is_empty() else 'N/A'} to {df['date'].max().strftime('%Y-%m-%d') if not df.is_empty() else 'N/A'}")
         
         # Get performance statistics
         stats = self.market_data.get_product_statistics(product, days=period_days)
@@ -182,8 +182,8 @@ class PricePlotter:
         ax1.xaxis.set_major_locator(mdates.MonthLocator(interval=max(1, len(df) // 365)))
         
         # Add current price marker and annotation
-        latest_price = df['close'].iloc[-1]
-        latest_date = df['date'].iloc[-1]
+        latest_price = df['close'][-1]
+        latest_date = df['date'][-1]
         ax1.plot(latest_date, latest_price, 'o', color='gold', markersize=7, 
                 label='Latest', markeredgecolor='orange', markeredgewidth=2, zorder=5)
         ax1.annotate(f'${latest_price:.2f}',
@@ -209,9 +209,13 @@ class PricePlotter:
                 else:
                     recovery_pct = 0.0
                 
-                # Find the dates for peak and lowest prices in the dataframe
-                peak_row = df[df['close'] == highest_close].iloc[0] if not df[df['close'] == highest_close].empty else None
-                lowest_row = df[df['close'] == lowest_after_peak].iloc[0] if lowest_after_peak and not df[df['close'] == lowest_after_peak].empty else None
+                # Find the dates for peak and lowest prices in the dataframe (Polars operations)
+                import polars as pl
+                peak_filtered = df.filter(pl.col('close') == highest_close)
+                peak_row = peak_filtered.row(0, named=True) if not peak_filtered.is_empty() else None
+                
+                lowest_filtered = df.filter(pl.col('close') == lowest_after_peak) if lowest_after_peak else pl.DataFrame()
+                lowest_row = lowest_filtered.row(0, named=True) if not lowest_filtered.is_empty() else None
                 
                 # Mark peak price on the plot
                 if peak_row is not None:

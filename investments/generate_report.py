@@ -7,10 +7,11 @@ Generates HTML reports with performance analysis and price plots.
 
 import os
 from datetime import datetime
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, Optional
 import matplotlib
 matplotlib.use('Agg')  # Use non-interactive backend
 import matplotlib.pyplot as plt
+import polars as pl
 
 from analyse_performance import MarketAnalyzer
 from common.base_analyzer import BaseMarketAnalyzer
@@ -37,46 +38,36 @@ class ReportGenerator(BaseMarketAnalyzer):
         # Not used for report generation
         pass
     
-    def filter_products(self, metrics: Dict[str, Dict[str, float]], 
+    def filter_products(self, metrics: pl.DataFrame, 
                        min_drawdown: float, 
-                       min_recovery: float) -> List[Tuple[str, Dict[str, float]]]:
+                       min_recovery: float) -> pl.DataFrame:
         """Filter products based on volatility-normalized drawdown and recovery thresholds.
         
         Args:
-            metrics: Dictionary of product metrics including volatility, drawdown, and recovery
+            metrics: Polars DataFrame of product metrics including volatility, drawdown, and recovery
             min_drawdown: Minimum volatility-normalized drawdown to include (required)
             min_recovery: Minimum volatility-normalized recovery to include (required)
             
         Returns:
-            List of (product, data) tuples that meet the criteria
+            Filtered Polars DataFrame with added normalized_drawdown and normalized_recovery columns
         """
-        filtered = []
+        # Calculate normalized metrics (vectorized!)
+        # Dividing by volatility decimal gives us a ratio: how many "volatility units" the movement was
+        metrics_with_normalized = metrics.with_columns([
+            # Convert drawdown_percent to decimal and normalize by volatility
+            ((pl.col('drawdown_percent') / 100) / pl.col('volatility_decimal')).alias('normalized_drawdown'),
+            # Convert recovery_percent to decimal and normalize by volatility
+            ((pl.col('recovery_percent') / 100) / pl.col('volatility_decimal')).alias('normalized_recovery')
+        ])
         
-        for product, data in metrics.items():
-            # Calculate normalized metrics (dividing by volatility decimal, not percent)
-            # This gives us a ratio: how many "volatility units" the movement was
-            volatility_decimal = data['volatility_decimal']
-            
-            if volatility_decimal > 0:
-                # Convert drawdown_percent to decimal and normalize by volatility
-                drawdown_decimal = data['drawdown_percent'] / 100
-                normalized_drawdown = drawdown_decimal / volatility_decimal
-                
-                # Convert recovery_percent to decimal and normalize by volatility
-                recovery_decimal = data['recovery_percent'] / 100
-                normalized_recovery = recovery_decimal / volatility_decimal
-                
-                # Store normalized values for display
-                data['normalized_drawdown'] = normalized_drawdown
-                data['normalized_recovery'] = normalized_recovery
-                
-                # Include if normalized drawdown exceeds threshold OR normalized recovery exceeds threshold
-                if (normalized_drawdown >= min_drawdown or 
-                    normalized_recovery >= min_recovery):
-                    filtered.append((product, data))
+        # Filter: Include if normalized drawdown exceeds threshold OR normalized recovery exceeds threshold
+        filtered = metrics_with_normalized.filter(
+            (pl.col('normalized_drawdown') >= min_drawdown) |
+            (pl.col('normalized_recovery') >= min_recovery)
+        )
         
         # Sort by normalized drawdown (descending)
-        filtered.sort(key=lambda x: x[1]['normalized_drawdown'], reverse=True)
+        filtered = filtered.sort('normalized_drawdown', descending=True)
         
         return filtered
     
@@ -100,7 +91,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         period_days = period.days if period else None
         df = self.market_data.get_product_price_history(product, days=period_days)
         
-        if df.empty:
+        if df.is_empty():
             logger.warning(f"No price data found for {product}")
             return False
         
@@ -126,10 +117,14 @@ class ReportGenerator(BaseMarketAnalyzer):
             latest_close = stats.get('latest_close', 0)
             lowest_after_peak = stats.get('lowest_after_peak', 0)
             
-            # Find the dates for peak and lowest prices
-            peak_row = df[df['close'] == highest_close].iloc[0] if not df[df['close'] == highest_close].empty else None
-            lowest_row = df[df['close'] == lowest_after_peak].iloc[0] if lowest_after_peak and not df[df['close'] == lowest_after_peak].empty else None
-            latest_row = df.iloc[-1]
+            # Find the dates for peak and lowest prices (Polars operations)
+            peak_filtered = df.filter(pl.col('close') == highest_close)
+            peak_row = peak_filtered.row(0, named=True) if not peak_filtered.is_empty() else None
+            
+            lowest_filtered = df.filter(pl.col('close') == lowest_after_peak) if lowest_after_peak else pl.DataFrame()
+            lowest_row = lowest_filtered.row(0, named=True) if not lowest_filtered.is_empty() else None
+            
+            latest_row = df.row(-1, named=True)
             
             # Mark peak price
             if peak_row is not None:
@@ -241,20 +236,20 @@ class ReportGenerator(BaseMarketAnalyzer):
         logger.info("Generating HTML report...")
         
         # Get metrics including volatility (always use 252 days for volatility calculation)
-        metrics = self.analyzer.calculate_volatilities(period=period, volatility_days=252)
+        metrics_df = self.analyzer.calculate_volatilities(period=period, volatility_days=252)
         
-        if not metrics:
+        if metrics_df.is_empty():
             logger.warning("No data found for analysis")
             return
         
         # Filter products based on volatility-normalized drawdown and recovery
-        filtered_products = self.filter_products(metrics, min_drawdown, min_recovery)
+        filtered_df = self.filter_products(metrics_df, min_drawdown, min_recovery)
         
-        if not filtered_products:
+        if filtered_df.is_empty():
             logger.warning(f"No products meet the criteria (normalized drawdown >= {min_drawdown} or normalized recovery >= {min_recovery})")
             return
         
-        logger.info(f"Found {len(filtered_products)} products meeting criteria")
+        logger.info(f"Found {len(filtered_df)} products meeting criteria")
         
         # Create output directory for plots
         output_dir = os.path.dirname(output_file) or '.'
@@ -263,7 +258,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Generate plots and collect data
         plot_files = {}
-        for product, data in filtered_products:
+        for row in filtered_df.iter_rows(named=True):
+            product = row['productId']
             logger.info(f"Generating plot for {product}...", keep=True)
             plot_filename = f"{product.replace('.', '_')}.png"
             plot_path = os.path.join(plots_dir, plot_filename)
@@ -272,9 +268,9 @@ class ReportGenerator(BaseMarketAnalyzer):
             if self.save_plot_to_file(product, plot_path, period, 
                                      min_drawdown=min_drawdown, 
                                      min_recovery=min_recovery,
-                                     volatility=data['volatility_decimal'],
-                                     normalized_drawdown=data['normalized_drawdown'],
-                                     normalized_recovery=data['normalized_recovery']):
+                                     volatility=row['volatility_decimal'],
+                                     normalized_drawdown=row['normalized_drawdown'],
+                                     normalized_recovery=row['normalized_recovery']):
                 plot_files[product] = os.path.join('plots', plot_filename)
                 logger.info("\t✅")
             else:
@@ -285,7 +281,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Generate HTML
         period_desc = period.description if period else None
-        html_content = self._generate_html(filtered_products, plot_files, 
+        html_content = self._generate_html(filtered_df, plot_files, 
                                           min_drawdown, min_recovery, period_desc, date_range)
         
         # Write to file
@@ -293,10 +289,10 @@ class ReportGenerator(BaseMarketAnalyzer):
             f.write(html_content)
         
         logger.info(f"\n✅ Report generated: {output_file}")
-        logger.info(f"   Products included: {len(filtered_products)}")
+        logger.info(f"   Products included: {len(filtered_df)}")
         logger.info(f"   Plots generated: {len(plot_files)}")
     
-    def _generate_html(self, products: List[Tuple[str, Dict[str, float]]], 
+    def _generate_html(self, products_df: pl.DataFrame, 
                       plot_files: Dict[str, str],
                       min_drawdown: float = None,
                       min_recovery: float = None,
@@ -305,7 +301,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         """Generate HTML content for the report.
         
         Args:
-            products: List of (product, data) tuples
+            products_df: Polars DataFrame with product data
             plot_files: Dictionary mapping product to plot file path
             min_drawdown: Minimum normalized drawdown threshold used
             min_recovery: Minimum normalized recovery threshold used
@@ -476,57 +472,59 @@ class ReportGenerator(BaseMarketAnalyzer):
 """
         
         # Add table rows
-        for product, data in products:
+        for row in products_df.iter_rows(named=True):
+            product = row['productId']
+            
             # Color volatility cell based on magnitude
-            if data['volatility_percent'] >= 40:
+            if row['volatility_percent'] >= 40:
                 volatility_style = 'style="background-color: #fff3e0; color: #e65100; font-weight: bold;"'
-            elif data['volatility_percent'] >= 25:
+            elif row['volatility_percent'] >= 25:
                 volatility_style = 'style="background-color: #e3f2fd; color: #1976d2; font-weight: bold;"'
             else:
                 volatility_style = 'style="color: #000;"'
             
             # Color drawdown cell red if significant
-            if data['drawdown_percent'] >= 15:
+            if row['drawdown_percent'] >= 15:
                 drawdown_style = 'style="background-color: #ffebee; color: #c62828;"'
-            elif data['drawdown_percent'] >= 10:
+            elif row['drawdown_percent'] >= 10:
                 drawdown_style = 'style="color: #e57373;"'
             else:
                 drawdown_style = 'style="color: #000;"'
             
             # Color normalized drawdown based on threshold
-            if data['normalized_drawdown'] >= min_drawdown * 1.5:
+            if row['normalized_drawdown'] >= min_drawdown * 1.5:
                 norm_dd_style = 'style="background-color: #ffebee; color: #c62828; font-weight: bold;"'
-            elif data['normalized_drawdown'] >= min_drawdown:
+            elif row['normalized_drawdown'] >= min_drawdown:
                 norm_dd_style = 'style="color: #e57373; font-weight: bold;"'
             else:
                 norm_dd_style = 'style="color: #000;"'
             
             # Color recovery cell green if significant
-            if data['recovery_percent'] >= 20:
+            if row['recovery_percent'] >= 20:
                 recovery_style = 'style="background-color: #e8f5e9; color: #2e7d32;"'
-            elif data['recovery_percent'] >= 10:
+            elif row['recovery_percent'] >= 10:
                 recovery_style = 'style="color: #66bb6a;"'
             else:
                 recovery_style = 'style="color: #000;"'
             
             # Color normalized recovery based on threshold
-            if data['normalized_recovery'] >= min_recovery * 1.5:
+            if row['normalized_recovery'] >= min_recovery * 1.5:
                 norm_rec_style = 'style="background-color: #e8f5e9; color: #2e7d32; font-weight: bold;"'
-            elif data['normalized_recovery'] >= min_recovery:
+            elif row['normalized_recovery'] >= min_recovery:
                 norm_rec_style = 'style="color: #66bb6a; font-weight: bold;"'
             else:
                 norm_rec_style = 'style="color: #000;"'
             
             html += f"""                <tr>
                     <td><strong>{product}</strong></td>
-                    <td {volatility_style}>{data['volatility_percent']:.2f}%</td>
-                    <td>${data['highest_close']:.2f}</td>
-                    <td>${data['latest_close']:.2f}</td>
-                    <td>${data['lowest_after_peak']:.2f}</td>
-                    <td {drawdown_style}>{data['drawdown_percent']:.2f}%</td>
-                    <td {norm_dd_style}><strong>{data['normalized_drawdown']:.2f}</strong></td>
-                    <td {recovery_style}>{data['recovery_percent']:.2f}%</td>
-                    <td {norm_rec_style}><strong>{data['normalized_recovery']:.2f}</strong></td>
+                    <td {volatility_style}>{row['volatility_percent']:.2f}%</td>
+                    <td>${row['highest_close']:.2f}</td>
+                    <td>${row['latest_close']:.2f}</td>
+                    <td>${row['lowest_after_peak']:.2f}</td>
+                    <td {drawdown_style}>{row['drawdown_percent']:.2f}%</td>
+                    <td {norm_dd_style}><strong>{row['normalized_drawdown']:.2f}</strong></td>
+                    <td {recovery_style}>{row['recovery_percent']:.2f}%</td>
+                    <td {norm_rec_style}><strong>{row['normalized_recovery']:.2f}</strong></td>
                 </tr>
 """
         
@@ -538,7 +536,8 @@ class ReportGenerator(BaseMarketAnalyzer):
 """
         
         # Add individual product sections with plots
-        for product, data in products:
+        for row in products_df.iter_rows(named=True):
+            product = row['productId']
             if product in plot_files:
                 html += f"""
     <div class="product-section">
@@ -547,23 +546,23 @@ class ReportGenerator(BaseMarketAnalyzer):
         <div class="product-stats">
             <div class="stat-box">
                 <div class="stat-label">Annualized Volatility (1Y)</div>
-                <div class="stat-value" style="color: #1976d2;">{data['volatility_percent']:.2f}%</div>
+                <div class="stat-value" style="color: #1976d2;">{row['volatility_percent']:.2f}%</div>
             </div>
             <div class="stat-box">
                 <div class="stat-label">Drawdown</div>
-                <div class="stat-value" style="color: #dc3545;">{data['drawdown_percent']:.2f}%</div>
+                <div class="stat-value" style="color: #dc3545;">{row['drawdown_percent']:.2f}%</div>
             </div>
             <div class="stat-box">
                 <div class="stat-label">Normalized Drawdown</div>
-                <div class="stat-value" style="color: #c62828;">{data['normalized_drawdown']:.2f}</div>
+                <div class="stat-value" style="color: #c62828;">{row['normalized_drawdown']:.2f}</div>
             </div>
             <div class="stat-box">
                 <div class="stat-label">Recovery</div>
-                <div class="stat-value" style="color: #28a745;">{data['recovery_percent']:.2f}%</div>
+                <div class="stat-value" style="color: #28a745;">{row['recovery_percent']:.2f}%</div>
             </div>
             <div class="stat-box">
                 <div class="stat-label">Normalized Recovery</div>
-                <div class="stat-value" style="color: #2e7d32;">{data['normalized_recovery']:.2f}</div>
+                <div class="stat-value" style="color: #2e7d32;">{row['normalized_recovery']:.2f}</div>
             </div>
         </div>
         

@@ -6,7 +6,7 @@ Handles all database operations and data fetching for market analysis.
 """
 
 import sqlite3
-import pandas as pd
+import polars as pl
 from datetime import datetime, timedelta, date
 import sys
 from typing import List, Dict
@@ -52,7 +52,7 @@ class MarketData:
         cursor.execute("SELECT DISTINCT productId FROM market_data")
         return [row[0] for row in cursor.fetchall()]
     
-    def get_product_price_history(self, product: str, days: int = None) -> pd.DataFrame:
+    def get_product_price_history(self, product: str, days: int = None) -> pl.DataFrame:
         """Get historical price data for a specific product.
         
         Args:
@@ -60,13 +60,15 @@ class MarketData:
             days: Optional number of days to limit the data to
             
         Returns:
-            DataFrame with columns: date, close, open, volume
+            Polars DataFrame with columns: date, close, open, volume
         """
         # Build the date filter if days is specified
         date_filter = ""
+        params = (product,)
         if days:
             cutoff_date = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
-            date_filter = f"AND date >= '{cutoff_date}'"
+            date_filter = f"AND date >= ?"
+            params = (product, cutoff_date)
         
         query = f"""
             SELECT date, close, open, volume
@@ -75,9 +77,11 @@ class MarketData:
             {date_filter}
             ORDER BY date ASC
         """
-        df = pd.read_sql_query(query, self.conn, params=(product,))
-        if not df.empty:
-            df['date'] = pd.to_datetime(df['date'])
+        df = pl.read_database(query, self.conn, execute_options={"parameters": params})
+        if not df.is_empty():
+            df = df.with_columns([
+                pl.col('date').str.to_date('%Y-%m-%d').alias('date')
+            ])
         return df
     
     def get_product_statistics(self, product: str, days: int = None) -> Dict[str, float]:
@@ -167,14 +171,14 @@ class MarketData:
             'peak_date': peak_date
         }
     
-    def get_price_data_for_period(self, days: int) -> pd.DataFrame:
+    def get_price_data_for_period(self, days: int) -> pl.DataFrame:
         """Get market price data for the specified number of days.
         
         Args:
             days: Number of days to retrieve data for
             
         Returns:
-            DataFrame with dates as index and products as columns
+            Polars DataFrame with dates as index and products as columns (pivoted)
         """
         cursor = self.conn.cursor()
         
@@ -184,34 +188,98 @@ class MarketData:
         
         if not latest_date:
             logger.warning("No data found in database")
-            return pd.DataFrame()
+            return pl.DataFrame()
         
         # Calculate start date
         end_date = datetime.strptime(latest_date, '%Y-%m-%d')
         start_date = end_date - timedelta(days=days)
         
         # Get data for the specified period
-        cursor.execute("""
+        query = """
             SELECT productId, date, close 
             FROM market_data 
             WHERE date >= ? AND date <= ?
             ORDER BY productId, date
-        """, (start_date.strftime('%Y-%m-%d'), latest_date))
+        """
+        df = pl.read_database(query, self.conn, 
+                             execute_options={"parameters": (start_date.strftime('%Y-%m-%d'), latest_date)})
         
-        data = cursor.fetchall()
-        if not data:
+        if df.is_empty():
             logger.warning(f"No data found for the last {days} days")
-            return pd.DataFrame()
+            return pl.DataFrame()
         
-        # Convert to DataFrame and pivot
-        df = pd.DataFrame(data, columns=['productId', 'date', 'close'])
-        df['date'] = pd.to_datetime(df['date'])
+        # Convert date column
+        df = df.with_columns([
+            pl.col('date').str.to_date('%Y-%m-%d').alias('date')
+        ])
         
         # Pivot to have products as columns
         price_data = df.pivot(index='date', columns='productId', values='close')
         
-        logger.debug(f"\tRetrieved data for {len(price_data.columns)} products over {len(price_data)} days")
+        logger.debug(f"\tRetrieved data for {price_data.width - 1} products over {len(price_data)} days")
         return price_data
+    
+    def get_all_products_data_polars(self, volatility_days: int = None, 
+                                     period_days: int = None) -> pl.DataFrame:
+        """Get price data for all products using Polars (vectorized).
+        
+        Args:
+            volatility_days: Number of days for volatility calculation window
+            period_days: Number of days for statistics calculation window
+            
+        Returns:
+            Polars DataFrame with columns: productId, date, close, open, volume
+            Data is sorted by productId and date for efficient group operations
+        """
+        # Determine which window to use (take the larger one to fetch all needed data)
+        days_to_fetch = None
+        if volatility_days is not None and period_days is not None:
+            days_to_fetch = max(volatility_days, period_days)
+        elif volatility_days is not None:
+            days_to_fetch = volatility_days
+        elif period_days is not None:
+            days_to_fetch = period_days
+        
+        # Build query
+        if days_to_fetch is not None:
+            # Get latest date first
+            cursor = self.conn.cursor()
+            cursor.execute("SELECT MAX(date) FROM market_data")
+            latest_date_result = cursor.fetchone()
+            
+            if not latest_date_result or not latest_date_result[0]:
+                logger.warning("No data found in database")
+                return pl.DataFrame()
+            
+            latest_date = datetime.strptime(latest_date_result[0], '%Y-%m-%d')
+            start_date = latest_date - timedelta(days=days_to_fetch)
+            
+            query = """
+                SELECT productId, date, close, open, volume
+                FROM market_data
+                WHERE date >= ?
+                ORDER BY productId, date
+            """
+            params = (start_date.strftime('%Y-%m-%d'),)
+        else:
+            # Fetch all data
+            query = """
+                SELECT productId, date, close, open, volume
+                FROM market_data
+                ORDER BY productId, date
+            """
+            params = ()
+        
+        # Execute query and load directly into Polars
+        df = pl.read_database(query, self.conn, execute_options={"parameters": params})
+        
+        # Convert date column to proper date type
+        df = df.with_columns([
+            pl.col('date').str.to_date('%Y-%m-%d').alias('date')
+        ])
+        
+        logger.debug(f"\tFetched {len(df)} rows for {df.n_unique('productId')} products using Polars")
+        return df
     
     def get_database_summary(self) -> Dict[str, any]:
         """Get summary statistics of the database.
@@ -272,39 +340,56 @@ class MarketData:
             logger.error(f"Error creating table:\n\t\t{e}")
             sys.exit(1)
     
-    def insert_market_data(self, symbol: str, data: pd.DataFrame) -> int:
+    def insert_market_data(self, symbol: str, data) -> int:
         """Insert market data for a symbol into the database.
         
         Args:
             symbol: Stock symbol
-            data: Historical data DataFrame from yfinance
-            verbose: If True, print detailed information
+            data: Historical data DataFrame from yfinance (pandas or polars)
             
         Returns:
             Number of records inserted
         """
-        if data.empty:
+        # Convert pandas to polars if needed (yfinance returns pandas)
+        if hasattr(data, 'empty'):  # pandas DataFrame
+            if data.empty:
+                return 0
+            # Convert pandas to polars
+            df = pl.from_pandas(data.reset_index())
+        elif hasattr(data, 'is_empty'):  # polars DataFrame
+            if data.is_empty():
+                return 0
+            df = data
+        else:
             return 0
         
         cursor = self.conn.cursor()
         records_added = 0
         
-        for dt, row in data.iterrows():
+        # Iterate through rows
+        for row in df.iter_rows(named=True):
             try:
+                # Handle both 'Date' (pandas index) and 'date' column names
+                date_val = row.get('Date') or row.get('date')
+                if hasattr(date_val, 'strftime'):
+                    date_str = date_val.strftime('%Y-%m-%d')
+                else:
+                    date_str = str(date_val)
+                
                 cursor.execute("""
                     INSERT OR REPLACE INTO market_data 
                     (productId, date, open, close, volume)
                     VALUES (?, ?, ?, ?, ?)
                 """, (
                     symbol,
-                    dt.strftime('%Y-%m-%d'),
+                    date_str,
                     float(row['Open']),
                     float(row['Close']),
                     int(row['Volume'])
                 ))
                 records_added += 1
             except Exception as e:
-                logger.error(f"Error storing data for {symbol} on {dt}:\n\t\t{e}")
+                logger.error(f"Error storing data for {symbol}:\n\t\t{e}")
                 continue
         
         self.conn.commit()

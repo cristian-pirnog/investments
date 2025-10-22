@@ -5,7 +5,6 @@ Update Command Module
 Handles updating market data with the latest values from Yahoo Finance.
 """
 
-import pandas as pd
 from typing import List
 from datetime import datetime, timedelta
 
@@ -37,8 +36,8 @@ class MarketUpdater:
             return []
     
     
-    def fetch_recent_data(self, symbol: str, start_date: str) -> pd.DataFrame:
-        """Fetch recent data for a symbol since the given date."""
+    def fetch_recent_data(self, symbol: str, start_date: str):
+        """Fetch recent data for a symbol since the given date (from yfinance)."""
         return self.yahoo_client.fetch_recent_data(symbol, start_date)
     
     

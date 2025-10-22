@@ -5,7 +5,7 @@ Market Statistics Analysis Module
 Handles covariance and correlation matrix analysis and visualization for market data.
 """
 
-import pandas as pd
+import polars as pl
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -17,49 +17,116 @@ from common.base_analyzer import BaseMarketAnalyzer
 class MarketStatistics(BaseMarketAnalyzer):
     """Handles covariance and correlation matrix analysis of market data."""
     
-    def calculate_returns(self, price_data: pd.DataFrame) -> pd.DataFrame:
-        """Calculate daily returns from price data."""
-        if price_data.empty:
-            return pd.DataFrame()
+    def get_returns_polars(self, days: int) -> pl.DataFrame:
+        """Get returns data using Polars (vectorized).
         
-        # Calculate percentage returns
-        returns = price_data.pct_change(fill_method=None)
+        Args:
+            days: Number of days to retrieve data for
+            
+        Returns:
+            Polars DataFrame with columns: date, productId, returns
+        """
+        # Fetch all data at once
+        df = self.market_data.get_all_products_data_polars(volatility_days=days)
         
-        # Drop columns (products) with too much missing data (more than 50% NaN)
-        threshold = len(returns) * 0.5
-        returns = returns.dropna(axis=1, thresh=threshold)
+        if df.is_empty():
+            return pl.DataFrame()
         
-        # Drop rows (dates) with any remaining NaN values
-        returns = returns.dropna(axis=0)
+        # Calculate returns for all products (vectorized)
+        df = df.select(['productId', 'date', 'close']).sort(['productId', 'date'])
         
-        print(f"Calculated returns for {len(returns.columns)} products over {len(returns)} trading days")
-        return returns
+        df = df.with_columns([
+            pl.col('close').pct_change().over('productId').alias('returns')
+        ])
+        
+        # Drop nulls (first return for each product will be null)
+        df = df.drop_nulls('returns')
+        
+        # Count non-null returns per product
+        product_counts = df.group_by('productId').agg([
+            pl.col('returns').count().alias('count')
+        ])
+        
+        # Filter products with at least 50% data coverage
+        total_days = df.select(pl.col('date').n_unique()).item()
+        threshold = total_days * 0.5
+        valid_products = product_counts.filter(pl.col('count') >= threshold)['productId']
+        
+        # Keep only valid products
+        df = df.filter(pl.col('productId').is_in(valid_products))
+        
+        # Count how many products remain
+        n_products = df.n_unique('productId')
+        n_days = df.n_unique('date')
+        print(f"Calculated returns for {n_products} products over {n_days} trading days")
+        
+        return df
     
-    def calculate_covariance_matrix(self, returns: pd.DataFrame) -> pd.DataFrame:
-        """Calculate the covariance matrix of returns."""
-        if returns.empty:
+    def calculate_covariance_matrix_polars(self, returns_df: pl.DataFrame):
+        """Calculate the covariance matrix using Polars, return as pandas for plotting.
+        
+        Args:
+            returns_df: Polars DataFrame with columns: date, productId, returns
+            
+        Returns:
+            Pandas DataFrame covariance matrix (for compatibility with seaborn plotting)
+        """
+        import pandas as pd  # Local import only for plotting compatibility
+        
+        if returns_df.is_empty():
             return pd.DataFrame()
+        
+        # Pivot to wide format for covariance calculation
+        # Each product becomes a column
+        returns_wide = returns_df.pivot(
+            values='returns',
+            index='date',
+            columns='productId'
+        )
+        
+        # Convert to pandas for covariance calculation (more mature implementation)
+        returns_pd = returns_wide.to_pandas()
         
         # Calculate covariance matrix (multiply by 252 to annualize)
-        cov_matrix = returns.cov() * 252
+        cov_matrix = returns_pd.cov() * 252
         
         print(f"Calculated {cov_matrix.shape[0]}x{cov_matrix.shape[1]} covariance matrix")
         return cov_matrix
     
-    def calculate_correlation_matrix(self, returns: pd.DataFrame) -> pd.DataFrame:
-        """Calculate the correlation matrix of returns."""
-        if returns.empty:
+    def calculate_correlation_matrix_polars(self, returns_df: pl.DataFrame):
+        """Calculate the correlation matrix using Polars, return as pandas for plotting.
+        
+        Args:
+            returns_df: Polars DataFrame with columns: date, productId, returns
+            
+        Returns:
+            Pandas DataFrame correlation matrix (for compatibility with seaborn plotting)
+        """
+        import pandas as pd  # Local import only for plotting compatibility
+        
+        if returns_df.is_empty():
             return pd.DataFrame()
         
+        # Pivot to wide format for correlation calculation
+        returns_wide = returns_df.pivot(
+            values='returns',
+            index='date',
+            columns='productId'
+        )
+        
+        # Convert to pandas for correlation calculation
+        returns_pd = returns_wide.to_pandas()
+        
         # Calculate correlation matrix
-        corr_matrix = returns.corr()
+        corr_matrix = returns_pd.corr()
         
         print(f"Calculated {corr_matrix.shape[0]}x{corr_matrix.shape[1]} correlation matrix")
         return corr_matrix
     
-    def plot_matrix_heatmap(self, matrix: pd.DataFrame, matrix_type: str, days: int):
+    def plot_matrix_heatmap(self, matrix, matrix_type: str, days: int):
         """Plot a matrix (covariance or correlation) as a heatmap."""
-        if matrix.empty:
+        # matrix is a pandas DataFrame here (from covariance/correlation calculation)
+        if hasattr(matrix, 'empty') and matrix.empty:
             print("No data to plot")
             return
         
@@ -119,7 +186,7 @@ class MarketStatistics(BaseMarketAnalyzer):
         plt.show()
     
     def analyze_statistics(self, days: int = 252, include_covariance: bool = True, include_correlation: bool = True):
-        """Analyze covariance and/or correlation matrices and create heatmaps."""
+        """Analyze covariance and/or correlation matrices using vectorized Polars operations."""
         if not include_covariance and not include_correlation:
             print("Error: At least one of covariance or correlation must be included")
             return
@@ -134,20 +201,15 @@ class MarketStatistics(BaseMarketAnalyzer):
         
         self.ensure_connection()
         
-        # Get market data
-        price_data = self.market_data.get_price_data_for_period(days)
-        if price_data.empty:
-            return
-        
-        # Calculate returns
-        returns = self.calculate_returns(price_data)
-        if returns.empty:
+        # Get returns data using vectorized Polars operations (single query!)
+        returns_df = self.get_returns_polars(days)
+        if returns_df.is_empty():
             return
         
         # Calculate and analyze covariance matrix if requested
         if include_covariance:
-            cov_matrix = self.calculate_covariance_matrix(returns)
-            if not cov_matrix.empty:
+            cov_matrix = self.calculate_covariance_matrix_polars(returns_df)
+            if hasattr(cov_matrix, 'empty') and not cov_matrix.empty:
                 # Display covariance summary statistics
                 print("\n=== Covariance Matrix Summary ===")
                 print(f"Products analyzed: {', '.join(cov_matrix.columns)}")
@@ -161,8 +223,8 @@ class MarketStatistics(BaseMarketAnalyzer):
         
         # Calculate and analyze correlation matrix if requested
         if include_correlation:
-            corr_matrix = self.calculate_correlation_matrix(returns)
-            if not corr_matrix.empty:
+            corr_matrix = self.calculate_correlation_matrix_polars(returns_df)
+            if hasattr(corr_matrix, 'empty') and not corr_matrix.empty:
                 # Display correlation summary statistics
                 print("\n=== Correlation Matrix Summary ===")
                 print(f"Products analyzed: {', '.join(corr_matrix.columns)}")

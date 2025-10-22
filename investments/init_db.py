@@ -6,7 +6,6 @@ This module handles the initialization of the market data database,
 fetching historical data from Yahoo Finance and storing it in SQLite.
 """
 
-import pandas as pd
 from typing import List
 
 from market_data import MarketData
@@ -40,7 +39,7 @@ class DatabaseInitializer:
         """
         return read_products_from_file(self.products_file)
     
-    def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
+    def fetch_historical_data(self, symbol: str, years: int = 2):
         """Fetch historical data for a given symbol.
         
         Args:
@@ -48,7 +47,7 @@ class DatabaseInitializer:
             years: Number of years of historical data to fetch
             
         Returns:
-            DataFrame with historical data
+            DataFrame with historical data (from yfinance)
         """
         return self.yahoo_client.fetch_historical_data(symbol, years)
     

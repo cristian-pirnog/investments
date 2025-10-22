@@ -6,7 +6,6 @@ Common functionality for fetching data from Yahoo Finance.
 """
 
 import yfinance as yf
-import pandas as pd
 from datetime import datetime, timedelta
 from typing import Optional
 from dataclasses import dataclass
@@ -28,17 +27,19 @@ class YahooFinanceClient:
         """
         self.session = Session(impersonate="chrome")
     
-    def fetch_historical_data(self, symbol: str, years: int = 2) -> pd.DataFrame:
+    def fetch_historical_data(self, symbol: str, years: int = 2):
         """
-        Fetch historical data for a given symbol.
+        Fetch historical data for a given symbol from yfinance.
         
         Args:
             symbol: Stock symbol (e.g., 'AAPL')
             years: Number of years of historical data to fetch
             
         Returns:
-            DataFrame with historical data, empty DataFrame if error occurs
+            pandas DataFrame with historical data (from yfinance), empty DataFrame if error occurs
         """
+        import pandas as pd  # Local import - yfinance returns pandas DataFrames
+        
         try:
             ticker = yf.Ticker(symbol, session=self.session)
             period = f"{years}y"
@@ -55,9 +56,9 @@ class YahooFinanceClient:
             return pd.DataFrame()
     
     def fetch_recent_data(self, symbol: str, start_date: str, 
-                         end_date: Optional[datetime] = None) -> pd.DataFrame:
+                         end_date: Optional[datetime] = None):
         """
-        Fetch recent data for a symbol since the given date.
+        Fetch recent data for a symbol since the given date from yfinance.
         
         Args:
             symbol: Stock symbol (e.g., 'AAPL')
@@ -65,8 +66,10 @@ class YahooFinanceClient:
             end_date: End date, defaults to current date
             
         Returns:
-            DataFrame with recent data, empty DataFrame if error occurs
+            pandas DataFrame with recent data (from yfinance), empty DataFrame if error occurs
         """
+        import pandas as pd  # Local import - yfinance returns pandas DataFrames
+        
         try:
             ticker = yf.Ticker(symbol, session=self.session)
             
