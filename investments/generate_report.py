@@ -13,7 +13,6 @@ matplotlib.use('Agg')  # Use non-interactive backend
 import matplotlib.pyplot as plt
 
 from analyse_performance import MarketAnalyzer
-from plot_prices import PricePlotter
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 from common.cli_utils import Period
@@ -81,16 +80,22 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         return filtered
     
-    def save_plot_to_file(self, product: str, output_path: str, period: Optional[Period] = None):
+    def save_plot_to_file(self, product: str, output_path: str, period: Optional[Period] = None,
+                          min_drawdown: float = None, min_recovery: float = None, 
+                          volatility: float = None, normalized_drawdown: float = None,
+                          normalized_recovery: float = None):
         """Generate and save a price plot to file.
         
         Args:
             product: Product symbol
             output_path: Path to save the plot
             period: Optional Period object to limit the plot to
+            min_drawdown: Minimum normalized drawdown threshold for visualization
+            min_recovery: Minimum normalized recovery threshold for visualization
+            volatility: Product's annualized volatility (decimal) for threshold bands
+            normalized_drawdown: Actual normalized drawdown value for this product
+            normalized_recovery: Actual normalized recovery value for this product
         """
-        plotter = PricePlotter(self.market_data)
-        
         # Get price history
         period_days = period.days if period else None
         df = self.market_data.get_product_price_history(product, days=period_days)
@@ -114,12 +119,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         # Plot closing price
         ax.plot(df['date'], df['close'], linewidth=2, color='#2E86AB', label='Close Price')
-        ax.set_xlabel('Date', fontsize=11)
-        ax.set_ylabel('Price ($)', fontsize=11)
-        ax.grid(True, alpha=0.3, linestyle='--')
-        ax.legend(loc='best', framealpha=0.9)
         
-        # Add performance markers
+        # Add performance markers with annotations
         if stats:
             highest_close = stats.get('highest_close', 0)
             latest_close = stats.get('latest_close', 0)
@@ -134,17 +135,54 @@ class ReportGenerator(BaseMarketAnalyzer):
             if peak_row is not None:
                 ax.plot(peak_row['date'], peak_row['close'], 'g^', markersize=10, 
                        label='Peak', markeredgecolor='darkgreen', markeredgewidth=2)
+                ax.annotate(f'${highest_close:.2f}', 
+                           xy=(peak_row['date'], peak_row['close']),
+                           xytext=(10, 10), textcoords='offset points',
+                           fontsize=9, color='darkgreen', fontweight='bold',
+                           bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='darkgreen', alpha=0.8))
             
             # Mark lowest price
             if lowest_row is not None:
                 ax.plot(lowest_row['date'], lowest_row['close'], 'rv', markersize=10, 
                        label='Lowest', markeredgecolor='darkred', markeredgewidth=2)
+                ax.annotate(f'${lowest_after_peak:.2f}', 
+                           xy=(lowest_row['date'], lowest_row['close']),
+                           xytext=(10, -15), textcoords='offset points',
+                           fontsize=9, color='darkred', fontweight='bold',
+                           bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='darkred', alpha=0.8))
             
             # Mark latest price
             ax.plot(latest_row['date'], latest_row['close'], 'o', color='gold', markersize=7, 
                    label='Latest', markeredgecolor='orange', markeredgewidth=2)
+            ax.annotate(f'${latest_close:.2f}', 
+                       xy=(latest_row['date'], latest_row['close']),
+                       xytext=(-50, 10), textcoords='offset points',
+                       fontsize=9, color='orange', fontweight='bold',
+                       bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='orange', alpha=0.8))
+            
+            # Add threshold bands only if the threshold was breached
+            if (min_drawdown is not None and volatility is not None and peak_row is not None and
+                normalized_drawdown is not None and normalized_drawdown >= min_drawdown):
+                # Calculate minimum drawdown threshold price
+                drawdown_threshold_price = highest_close * (1 - min_drawdown * volatility)
+                ax.axhline(y=drawdown_threshold_price, color='red', linestyle='--', linewidth=1.5, alpha=0.6,
+                          label='Min Drawdown Threshold')
+                # Add subtle band
+                ax.axhspan(drawdown_threshold_price, highest_close, alpha=0.1, color='red')
+            
+            if (min_recovery is not None and volatility is not None and lowest_row is not None and
+                normalized_recovery is not None and normalized_recovery >= min_recovery):
+                # Calculate minimum recovery threshold price
+                recovery_threshold_price = lowest_after_peak * (1 + min_recovery * volatility)
+                ax.axhline(y=recovery_threshold_price, color='green', linestyle='--', linewidth=1.5, alpha=0.6,
+                          label='Min Recovery Threshold')
+                # Add subtle band
+                ax.axhspan(lowest_after_peak, recovery_threshold_price, alpha=0.1, color='green')
         
-        ax.legend(loc='best', framealpha=0.9)
+        ax.set_xlabel('Date', fontsize=11)
+        ax.set_ylabel('Price ($)', fontsize=11)
+        ax.grid(True, alpha=0.3, linestyle='--')
+        ax.legend(loc='best', framealpha=0.9, fontsize=9)
         plt.tight_layout()
         plt.savefig(output_path, dpi=100, bbox_inches='tight')
         plt.close(fig)
@@ -230,7 +268,13 @@ class ReportGenerator(BaseMarketAnalyzer):
             plot_filename = f"{product.replace('.', '_')}.png"
             plot_path = os.path.join(plots_dir, plot_filename)
             
-            if self.save_plot_to_file(product, plot_path, period):
+            # Pass threshold parameters and actual normalized values for visualization
+            if self.save_plot_to_file(product, plot_path, period, 
+                                     min_drawdown=min_drawdown, 
+                                     min_recovery=min_recovery,
+                                     volatility=data['volatility_decimal'],
+                                     normalized_drawdown=data['normalized_drawdown'],
+                                     normalized_recovery=data['normalized_recovery']):
                 plot_files[product] = os.path.join('plots', plot_filename)
                 logger.info("\t✅")
             else:
@@ -504,18 +548,6 @@ class ReportGenerator(BaseMarketAnalyzer):
             <div class="stat-box">
                 <div class="stat-label">Annualized Volatility (1Y)</div>
                 <div class="stat-value" style="color: #1976d2;">{data['volatility_percent']:.2f}%</div>
-            </div>
-            <div class="stat-box">
-                <div class="stat-label">Peak Price</div>
-                <div class="stat-value">${data['highest_close']:.2f}</div>
-            </div>
-            <div class="stat-box">
-                <div class="stat-label">Latest Price</div>
-                <div class="stat-value">${data['latest_close']:.2f}</div>
-            </div>
-            <div class="stat-box">
-                <div class="stat-label">Lowest Price</div>
-                <div class="stat-value">${data['lowest_after_peak']:.2f}</div>
             </div>
             <div class="stat-box">
                 <div class="stat-label">Drawdown</div>
