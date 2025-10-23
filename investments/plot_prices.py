@@ -150,13 +150,12 @@ class PricePlotter:
         period_days = period.days if period else None
         df = self.market_data.get_product_price_history(product, days=period_days)
         
-        print(tabulate(df, tablefmt="rounded_grid"))
-
-
         if df.is_empty():
             logger.warning(f"No price data found for {product}")
             return
-        
+
+        print(tabulate(df.transpose(), tablefmt="rounded_grid", headers=df.columns))
+
         logger.debug(f"Plotting {len(df)} data points from {df['date'].min().strftime('%Y-%m-%d') if not df.is_empty() else 'N/A'} to {df['date'].max().strftime('%Y-%m-%d') if not df.is_empty() else 'N/A'}")
         
         # Get performance statistics
@@ -260,7 +259,7 @@ class PricePlotter:
                         bbox=props)
         
         # Plot volume
-        colors = ['green' if df['close'].iloc[i] >= df['open'].iloc[i] else 'red' 
+        colors = ['green' if df['close'][i] >= df['open'][i] else 'red' 
                  for i in range(len(df))]
         ax2.bar(df['date'], df['volume'], color=colors, alpha=0.6, width=1)
         ax2.set_ylabel('Volume', fontsize=12, fontweight='bold')

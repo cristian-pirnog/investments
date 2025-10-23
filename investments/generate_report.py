@@ -9,7 +9,6 @@ import os
 from datetime import datetime
 from typing import Dict, Optional
 import matplotlib
-matplotlib.use('Agg')  # Use non-interactive backend
 import matplotlib.pyplot as plt
 import polars as pl
 
@@ -31,6 +30,8 @@ class ReportGenerator(BaseMarketAnalyzer):
             db_path: Path to the SQLite database file
         """
         super().__init__(db_path)
+        matplotlib.use('Agg')  # Use non-interactive backend
+
         self.analyzer = MarketAnalyzer(db_path)
     
     def analyze(self):
