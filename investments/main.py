@@ -5,8 +5,10 @@ Market Watcher CLI
 A command-line interface for managing market data with the following commands:
 - init: Initialize the database with historical data
 - update: Update the database with latest market data
+- info: Display information about products in the database
 - analyse: Analyze market data with sub-commands (performance, covmat, corr)
 - plot: Plot price history for a product
+- report: Generate HTML reports with performance analysis
 """
 
 import click
@@ -18,13 +20,13 @@ from analyse_performance import MarketAnalyzer
 from analyse_covmat import MarketStatistics
 from plot_prices import plot_prices_cmd
 from generate_report import ReportGenerator
+from db_info import DatabaseInfo
 
 # Import CLI utilities
-from common.cli_utils import db_path_option, common_db_options, period_option
+from common.cli_utils import db_path_option, common_db_options, period_option, verbose_option
 from common.error_handling import CLIContextManager
 from common.logging_utils import Logger
-
-
+from common.constants import DAYS_PER_YEAR
 
 
 def setup_logging(verbose: bool = False):
@@ -51,7 +53,7 @@ def analyse():
 
 @cli.command()
 @common_db_options()
-@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
+@verbose_option()
 @period_option(default='5y', help_text='Period of historical data to fetch (e.g., 1y, 2y, 5y). Default: 5y')
 def init(db_path, products_file, verbose, period):
     """Initialize the market data database with historical data."""
@@ -67,7 +69,7 @@ def init(db_path, products_file, verbose, period):
 
 @cli.command()
 @common_db_options()
-@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
+@verbose_option()
 def update(db_path, products_file, verbose):
     """Update the database with the latest market data."""
     setup_logging(verbose)
@@ -84,6 +86,22 @@ def cleanup(db_path, products_file):
         cleaner.cleanup_database()
 
 
+@cli.command()
+@db_path_option()
+def info(db_path):
+    """Display information about products in the database.
+    
+    Shows for each product:
+    - First and last date of data
+    - Total number of trading days
+    - Latest closing price
+    - Annualized volatility over the last year
+    - Annualized volatility over the entire period
+    """
+    with CLIContextManager(DatabaseInfo, db_path) as db_info:
+        db_info.display_database_info()
+
+
 @analyse.command()
 @db_path_option()
 @period_option()
@@ -95,7 +113,7 @@ def performance(db_path, period):
 
 @analyse.command()
 @db_path_option()
-@click.option('--days', default=252, help='Number of days to analyze (default: 252 trading days = 1 year)')
+@click.option('--days', default=DAYS_PER_YEAR, help=f'Number of days to analyze (default: {DAYS_PER_YEAR} trading days = 1 year)')
 def covmat(db_path, days):
     """Calculate and plot covariance matrix of returns."""
     with CLIContextManager(MarketStatistics, db_path) as analyzer:
@@ -104,7 +122,7 @@ def covmat(db_path, days):
 
 @analyse.command()
 @db_path_option()
-@click.option('--days', default=252, help='Number of days to analyze (default: 252 trading days = 1 year)')
+@click.option('--days', default=DAYS_PER_YEAR, help=f'Number of days to analyze (default: {DAYS_PER_YEAR} trading days = 1 year)')
 def corr(db_path, days):
     """Calculate and plot correlation matrix of returns."""
     with CLIContextManager(MarketStatistics, db_path) as analyzer:
@@ -126,19 +144,20 @@ def plot(db_path, period, product):
 
 @cli.command()
 @db_path_option()
-@click.option('--min-drawdown', type=float, default=0.5, 
-              help='Minimum volatility-normalized drawdown to include products (default: 0.5)')
-@click.option('--min-recovery', type=float, default=0.3,
-              help='Minimum volatility-normalized recovery to include products (default: 0.3)')
 @period_option()
+@verbose_option()
+@click.option('--min-drawdown', type=click.FloatRange(0.05, 0.5), default=0.5, 
+              help='Minimum volatility-normalized drawdown to include products (default: 0.5)', 
+              )
+@click.option('--min-recovery', type=click.FloatRange(0.05, 0.5), default=0.3,
+              help='Minimum volatility-normalized recovery to include products (default: 0.3)')
 @click.option('-o', '--output', default='outputs/report.html',
               help='Output HTML file path (default: outputs/report.html)')
-@click.option('-v', '--verbose', is_flag=True, help='Print detailed information during generation')
 def report(db_path, min_drawdown, min_recovery, period, output, verbose):
-    """Generate an HTML report with performance analysis and price plots.
+    f"""Generate an HTML report with performance analysis and price plots.
     
     Filters products based on volatility-normalized drawdown and recovery thresholds.
-    Volatility is calculated over 1 year (252 trading days). Products with higher
+    Volatility is calculated over 1 year ({DAYS_PER_YEAR} trading days). Products with higher
     volatility need larger price movements to be included in the report.
     
     The normalized values are calculated as: (price_change / volatility)

@@ -11,6 +11,7 @@ from typing import List
 from market_data import MarketData
 from common.file_utils import read_products_from_file
 from common.logging_utils import get_logger
+from common.constants import CHECK_MARK_FAT, CROSS_MARK_FAT
 
 logger = get_logger()
 
@@ -60,7 +61,7 @@ class DatabaseCleanup:
         products_to_remove = [p for p in db_products if p not in current_products]
         
         if not products_to_remove:
-            logger.info("✅ No products to clean up - all database products are in products.txt")
+            logger.info(f"{CHECK_MARK_FAT} No products to clean up - all database products are in products.txt")
             return
         
         logger.info(f"\n🧹 Found {len(products_to_remove)} product(s) to remove:")
@@ -71,12 +72,12 @@ class DatabaseCleanup:
             try:
                 deleted_count = self.delete_product(product)
                 total_records += deleted_count
-                logger.info(f"\t✅ Removed ({deleted_count} records)")
+                logger.info(f"\t{CHECK_MARK_FAT} Removed ({deleted_count} records)")
             except Exception as e:
                 logger.error(f"Failed to remove {product}:\n\t\t{e}")
-                logger.info("\t❌ Failed")
+                logger.info(f"\t{CROSS_MARK_FAT} Failed")
         
-        logger.info(f"\n✅ Cleanup completed! Removed {len(products_to_remove)} product(s) ({total_records} total records)")
+        logger.info(f"\n{CHECK_MARK_FAT} Cleanup completed! Removed {len(products_to_remove)} product(s) ({total_records} total records)")
     
     def delete_product(self, product: str) -> int:
         """Delete all data for a specific product from the database.

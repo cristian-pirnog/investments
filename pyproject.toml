@@ -54,7 +54,9 @@ plot-90d = "python investments/main.py plot --period 90d"
 report = "python investments/main.py report"
 report-10 = "python investments/main.py report --min-drawdown 10"
 report-recovery = "python investments/main.py report --min-recovery 20"
+info = "python investments/main.py info"
 install = "pixi install"
+
 
 [build-system]
 requires = ["setuptools", "wheel"]

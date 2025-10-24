@@ -12,6 +12,7 @@ import seaborn as sns
 from pathlib import Path
 
 from common.base_analyzer import BaseMarketAnalyzer
+from common.constants import TRADING_DAYS_PER_YEAR, CHECK_MARK_FAT
 
 
 class MarketStatistics(BaseMarketAnalyzer):
@@ -87,8 +88,8 @@ class MarketStatistics(BaseMarketAnalyzer):
         # Convert to pandas for covariance calculation (more mature implementation)
         returns_pd = returns_wide.to_pandas()
         
-        # Calculate covariance matrix (multiply by 252 to annualize)
-        cov_matrix = returns_pd.cov() * 252
+        # Calculate covariance matrix (multiply by TRADING_DAYS_PER_YEAR to annualize)
+        cov_matrix = returns_pd.cov() * TRADING_DAYS_PER_YEAR
         
         print(f"Calculated {cov_matrix.shape[0]}x{cov_matrix.shape[1]} covariance matrix")
         return cov_matrix
@@ -185,7 +186,7 @@ class MarketStatistics(BaseMarketAnalyzer):
         # Show the plot
         plt.show()
     
-    def analyze_statistics(self, days: int = 252, include_covariance: bool = True, include_correlation: bool = True):
+    def analyze_statistics(self, days: int, include_covariance: bool = True, include_correlation: bool = True):
         """Analyze covariance and/or correlation matrices using vectorized Polars operations."""
         if not include_covariance and not include_correlation:
             print("Error: At least one of covariance or correlation must be included")
@@ -248,13 +249,13 @@ class MarketStatistics(BaseMarketAnalyzer):
                 # Plot correlation heatmap
                 self.plot_matrix_heatmap(corr_matrix, 'correlation', days)
         
-        print(f"\n✅ {' and '.join([t.capitalize() for t in analysis_types])} analysis completed!")
+        print(f"\n{CHECK_MARK_FAT} {' and '.join([t.capitalize() for t in analysis_types])} analysis completed!")
     
     def analyze(self, *args, **kwargs):
         """Implementation of abstract analyze method."""
         return self.analyze_statistics(*args, **kwargs)
     
-    def analyze_covariance(self, days: int = 252):
+    def analyze_covariance(self, days: int):
         """Analyze covariance matrix only (for backward compatibility)."""
         self.analyze_statistics(days, include_covariance=True, include_correlation=False)
 

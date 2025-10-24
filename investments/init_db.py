@@ -12,6 +12,7 @@ from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
 from common.logging_utils import get_logger
+from common.constants import CHECK_MARK_FAT, CROSS_MARK_FAT
 
 logger = get_logger()
 
@@ -85,22 +86,22 @@ class DatabaseInitializer:
                 # Check if data was fetched successfully
                 if historical_data.empty:
                     self.failed_products.append(symbol)
-                    logger.info("\t❌ Failed")
+                    logger.info(f"\t{CROSS_MARK_FAT} Failed")
                     continue
                 
                 # Store in database using MarketData
                 records_added = self.market_data.insert_market_data(symbol, historical_data)
                 
                 if records_added > 0:
-                    logger.info("\t✅ Succeeded")
+                    logger.info(f"\t{CHECK_MARK_FAT} Succeeded")
                 else:
                     self.failed_products.append(symbol)
-                    logger.info("\t❌ Failed")
+                    logger.info(f"\t{CROSS_MARK_FAT} Failed")
                         
             except Exception as e:
                 self.failed_products.append(symbol)
                 logger.debug(f"Error processing {symbol}:\n\t\t{e}")
-                logger.info("\t❌ Failed")
+                logger.info(f"\t{CROSS_MARK_FAT} Failed")
         
         # Show summary
         if verbose:
@@ -112,7 +113,7 @@ class DatabaseInitializer:
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
         
-        logger.info("\n✅ Database initialization completed!")
+        logger.info(f"\n{CHECK_MARK_FAT} Database initialization completed!")
     
     def close(self):
         """Close database connection and yahoo client."""

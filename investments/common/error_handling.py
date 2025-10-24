@@ -7,6 +7,7 @@ Provides reusable error handling patterns for CLI commands.
 
 from functools import wraps
 from typing import Callable, Any
+from common.constants import CROSS_MARK_FAT
 
 
 def handle_cli_errors(close_method: str = 'close'):
@@ -33,7 +34,7 @@ def handle_cli_errors(close_method: str = 'close'):
             except KeyboardInterrupt:
                 print("\n⚠️  Process interrupted by user")
             except Exception as e:
-                print(f"❌ An error occurred:\n\t\t{e}")
+                print(f"{CROSS_MARK_FAT} An error occurred:\n\t\t{e}")
             finally:
                 if instance and hasattr(instance, close_method):
                     getattr(instance, close_method)()
@@ -69,7 +70,7 @@ class CLIContextManager:
         if exc_type is KeyboardInterrupt:
             print("\n⚠️  Process interrupted by user")
         elif exc_type is not None:
-            print(f"❌ An error occurred: {exc_val}")
+            print(f"{CROSS_MARK_FAT} An error occurred: {exc_val}")
         
         # Always try to close the instance
         if self.instance and hasattr(self.instance, 'close'):

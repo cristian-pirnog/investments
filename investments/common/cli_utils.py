@@ -101,6 +101,15 @@ def period_option(default: str = None, help_text: str = 'Limit to period (e.g., 
     )
 
 
+def verbose_option():
+    """Decorator for adding -v/--verbose flag option to commands.
+    
+    Args:
+        help_text: Help text for the option
+    """
+    return click.option('-v', '--verbose', is_flag=True, help='Print detailed information during operations')
+
+
 def common_db_options():
     """Decorator that adds both db-path and products-file options."""
     def decorator(func):

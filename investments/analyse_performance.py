@@ -5,7 +5,7 @@ Analyse Performance Command Module
 Handles performance analysis including drawdown and recovery metrics for market data.
 """
 
-from typing import Dict, Optional
+from typing import Optional
 from tabulate import tabulate
 import numpy as np
 import polars as pl
@@ -14,6 +14,7 @@ from datetime import timedelta
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 from common.cli_utils import Period
+from common.constants import TABULATE_FORMAT, DAYS_PER_YEAR, TRADING_DAYS_PER_YEAR, CHECK_MARK_FAT
 
 logger = get_logger()
 
@@ -98,12 +99,12 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         
         return final_df
     
-    def calculate_volatilities(self, period: Optional[Period] = None, volatility_days: int = 252) -> pl.DataFrame:
-        """Calculate annualized volatility for all products using vectorized Polars operations.
+    def calculate_volatilities(self, period: Optional[Period] = None, volatility_days: int = DAYS_PER_YEAR) -> pl.DataFrame:
+        f"""Calculate annualized volatility for all products using vectorized Polars operations.
         
         Args:
             period: Optional Period object to limit the analysis to (for drawdown/recovery calculation)
-            volatility_days: Number of days to use for volatility calculation (default: 252 = 1 year)
+            volatility_days: Number of days to use for volatility calculation (default: {DAYS_PER_YEAR} trading days = 1 year)
         
         Returns:
             Polars DataFrame with columns: productId, volatility_percent, volatility_decimal,
@@ -146,7 +147,7 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         
         # Calculate annualized volatility for all products in one operation
         volatility_stats = df_volatility.group_by('productId').agg([
-            (pl.col('returns').std() * np.sqrt(252)).alias('volatility_decimal'),
+            (pl.col('returns').std() * np.sqrt(TRADING_DAYS_PER_YEAR)).alias('volatility_decimal'),
             pl.col('returns').count().alias('n_returns')
         ]).filter(
             pl.col('n_returns') >= 2  # Need at least 2 returns
@@ -249,9 +250,9 @@ class MarketAnalyzer(BaseMarketAnalyzer):
         # Print table using tabulate (keep using print for actual output)
         headers = ["Product", "Peak $", "Latest $", "Lowest $", "Drawdown %", "Recovery %"]
         logger.info("\n=== Performance Analysis ===")
-        print(tabulate(table_data, headers=headers, tablefmt="rounded_grid"))
+        print(tabulate(table_data, headers=headers, tablefmt=TABULATE_FORMAT))
                 
-        logger.info("\n✅ Performance analysis completed!")
+        logger.info(f"\n{CHECK_MARK_FAT} Performance analysis completed!")
 
 
 # CLI functionality has been moved to main.py

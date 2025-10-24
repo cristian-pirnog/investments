@@ -16,6 +16,7 @@ from analyse_performance import MarketAnalyzer
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 from common.cli_utils import Period
+from common.constants import TRADING_DAYS_PER_YEAR, CHECK_MARK_FAT
 
 logger = get_logger()
 
@@ -236,8 +237,8 @@ class ReportGenerator(BaseMarketAnalyzer):
         
         logger.info("Generating HTML report...")
         
-        # Get metrics including volatility (always use 252 days for volatility calculation)
-        metrics_df = self.analyzer.calculate_volatilities(period=period, volatility_days=252)
+        # Get metrics including volatility (always use TRADING_DAYS_PER_YEAR days for volatility calculation)
+        metrics_df = self.analyzer.calculate_volatilities(period=period, volatility_days=TRADING_DAYS_PER_YEAR)
         
         if metrics_df.is_empty():
             logger.warning("No data found for analysis")
@@ -273,7 +274,7 @@ class ReportGenerator(BaseMarketAnalyzer):
                                      normalized_drawdown=row['normalized_drawdown'],
                                      normalized_recovery=row['normalized_recovery']):
                 plot_files[product] = os.path.join('plots', plot_filename)
-                logger.info("\t✅")
+                logger.info(f"\t{CHECK_MARK_FAT}")
             else:
                 logger.info("\t⚠️  No data")
         
@@ -289,7 +290,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         with open(output_file, 'w') as f:
             f.write(html_content)
         
-        logger.info(f"\n✅ Report generated: {output_file}")
+        logger.info(f"\n{CHECK_MARK_FAT} Report generated: {output_file}")
         logger.info(f"   Products included: {len(filtered_df)}")
         logger.info(f"   Plots generated: {len(plot_files)}")
     

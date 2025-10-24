@@ -13,6 +13,7 @@ from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
 from common.file_utils import read_products_from_file
 from common.logging_utils import get_logger
+from common.constants import CHECK_MARK_FAT, CROSS_MARK_FAT
 
 logger = get_logger()
 
@@ -74,7 +75,7 @@ class MarketUpdater:
                 next_date = latest_date + timedelta(days=1)
                 if next_date >= datetime.now().date():
                     logger.debug(f"Data is current for {symbol}")
-                    logger.info("\t✅ Succeeded (already up to date)")
+                    logger.info(f"\t{CHECK_MARK_FAT} Succeeded (already up to date)")
                     continue
                 
                 # Convert date to string for Yahoo Finance API
@@ -82,20 +83,20 @@ class MarketUpdater:
                 
                 if recent_data.empty:
                     logger.debug(f"No updates needed for {symbol}")
-                    logger.info("\t✅ Succeeded (no new data)")
+                    logger.info(f"\t{CHECK_MARK_FAT} Succeeded (no new data)")
                     continue
                 
                 records_added = self.market_data.insert_market_data(symbol, recent_data)
                 
                 if records_added > 0:
-                    logger.info("\t✅ Succeeded")
+                    logger.info(f"\t{CHECK_MARK_FAT} Succeeded")
                 else:
                     self.failed_products.append(symbol)
-                    logger.info("\t❌ Failed")
+                    logger.info(f"\t{CROSS_MARK_FAT} Failed")
                         
             except Exception as e:
                 self.failed_products.append(symbol)
-                logger.info("\t❌ Failed")
+                logger.info(f"\t{CROSS_MARK_FAT} Failed")
                 logger.debug(f"Error updating {symbol}:\n\t\t{e}")
         
         # Add new products with full historical data
@@ -114,20 +115,20 @@ class MarketUpdater:
                     
                     if historical_data.empty:
                         self.failed_products.append(symbol)
-                        logger.info("\t❌ Failed")
+                        logger.info(f"\t{CROSS_MARK_FAT} Failed")
                         continue
                     
                     records_added = self.market_data.insert_market_data(symbol, historical_data)
                     
                     if records_added > 0:
-                        logger.info("\t✅ Succeeded")
+                        logger.info(f"\t{CHECK_MARK_FAT} Succeeded")
                     else:
                         self.failed_products.append(symbol)
-                        logger.info("\t❌ Failed")
+                        logger.info(f"\t{CROSS_MARK_FAT} Failed")
                             
                 except Exception as e:
                     self.failed_products.append(symbol)
-                    logger.info("\t❌ Failed")
+                    logger.info(f"\t{CROSS_MARK_FAT} Failed")
                     logger.debug(f"Error adding {symbol}:\n\t\t{e}")
         
         # Print failed products if any
@@ -136,7 +137,7 @@ class MarketUpdater:
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
         
-        logger.info("\n✅ Market data update completed!")
+        logger.info(f"\n{CHECK_MARK_FAT} Market data update completed!")
     
     def close(self):
         """Close database connection and yahoo client."""

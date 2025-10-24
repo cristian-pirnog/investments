@@ -16,6 +16,7 @@ from tabulate import tabulate
 from market_data import MarketData
 from common.logging_utils import get_logger
 from common.cli_utils import Period
+from common.constants import CHECK_MARK_FAT
 
 logger = get_logger()
 
@@ -316,7 +317,7 @@ def plot_prices_cmd(product: Optional[str], db_path: str, period: Optional[Perio
         
         # Plot the product
         plotter.plot_product_prices(product, period)
-        logger.debug("✅ Plot completed!")
+        logger.debug(f"{CHECK_MARK_FAT} Plot completed!")
         
     finally:
         market_data.close()
