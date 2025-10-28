@@ -149,10 +149,10 @@ def plot(db_path, period, product):
 @db_path_option()
 @period_option()
 @verbose_option()
-@click.option('--min-drawdown', type=click.FloatRange(0.05, 0.5), default=0.5, 
+@click.option('--min-drawdown', type=click.FloatRange(0.2, 0.9), default=0.5, 
               help='Minimum volatility-normalized drawdown to include products (default: 0.5)', 
               )
-@click.option('--min-recovery', type=click.FloatRange(0.05, 0.5), default=0.3,
+@click.option('--min-recovery', type=click.FloatRange(0.1, 0.5), default=0.3,
               help='Minimum volatility-normalized recovery to include products (default: 0.3)')
 @click.option('-o', '--output', default='outputs/report.html',
               help='Output HTML file path (default: outputs/report.html)')
