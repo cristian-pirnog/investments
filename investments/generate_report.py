@@ -578,10 +578,10 @@ class ReportGenerator(BaseMarketAnalyzer):
             <tbody>
 """
                 for row in outdated_df.iter_rows(named=True):
-                    days_behind = (expected_date - row['last_date']).days if expected_date and row['last_date'] else 'N/A'
+                    days_behind = (expected_date - row['Last Date']).days if expected_date and row['Last Date'] else 'N/A'
                     html += f"""                <tr>
-                    <td><strong>{row['productId']}</strong></td>
-                    <td>{row['last_date']}</td>
+                    <td><strong>{row['Product']}</strong></td>
+                    <td>{row['Last Date']}</td>
                     <td style="color: #dc3545;">⚠️ Needs Update</td>
                     <td>{days_behind} day(s)</td>
                 </tr>

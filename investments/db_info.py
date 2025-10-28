@@ -50,8 +50,8 @@ class DatabaseInfo(BaseMarketAnalyzer):
         """Calculate comprehensive information for all products in the database.
 
         Returns:
-            Polars DataFrame with columns: productId, first_date, last_date,
-            total_days, last_price, volatility_1y_percent, volatility_all_percent
+            Polars DataFrame with columns: Product, First Date, Last Date,
+            Total Days, Last Price, Volatility (1Y), Volatility (All)
         """
         self.ensure_connection()
 
@@ -72,10 +72,10 @@ class DatabaseInfo(BaseMarketAnalyzer):
         # Get date ranges and last price
         basic_stats = df_sorted.group_by("productId").agg(
             [
-                pl.col("date").min().alias("first_date"),
-                pl.col("date").max().alias("last_date"),
-                pl.col("date").n_unique().alias("total_days"),
-                pl.col("close").last().alias("last_price"),
+                pl.col("date").min().alias("First Date"),
+                pl.col("date").max().alias("Last Date"),
+                pl.col("date").n_unique().alias("Total Days"),
+                pl.col("close").last().alias("Last Price"),
             ]
         )
 
@@ -87,7 +87,7 @@ class DatabaseInfo(BaseMarketAnalyzer):
         volatility_all = df_with_returns.group_by("productId").agg(
             [
                 (pl.col("returns").std() * np.sqrt(TRADING_DAYS_PER_YEAR) * 100).alias(
-                    "volatility_all_percent"
+                    "Volatility (All)"
                 )
             ]
         )
@@ -104,16 +104,17 @@ class DatabaseInfo(BaseMarketAnalyzer):
         volatility_1y = df_1y_with_returns.group_by("productId").agg(
             [
                 (pl.col("returns").std() * np.sqrt(TRADING_DAYS_PER_YEAR) * 100).alias(
-                    "volatility_1y_percent"
+                    "Volatility (1Y)"
                 )
             ]
         )
 
-        # Join all stats together
+        # Join all stats together and rename productId to Product
         result_df = (
             basic_stats.join(volatility_1y, on="productId", how="left")
             .join(volatility_all, on="productId", how="left")
             .sort("productId")
+            .rename({"productId": "Product"})
         )
 
         return result_df
@@ -136,7 +137,7 @@ class DatabaseInfo(BaseMarketAnalyzer):
         expected_date = get_previous_workday()
 
         info_df = info_df.with_columns(
-            pl.when(pl.col("last_date") == expected_date)
+            pl.when(pl.col("Last Date") == expected_date)
             .then(pl.lit(CHECK_MARK_COLOR))
             .otherwise(pl.lit(CROSS_MARK_COLOR))
             .alias("Current")
@@ -180,7 +181,7 @@ class DatabaseInfo(BaseMarketAnalyzer):
         
         # Add Current column with check/cross marks
         info_df = info_df.with_columns(
-            pl.when(pl.col("last_date") == expected_date)
+            pl.when(pl.col("Last Date") == expected_date)
             .then(pl.lit(CHECK_MARK_COLOR))
             .otherwise(pl.lit(CROSS_MARK_COLOR))
             .alias("Current")
