@@ -13,10 +13,11 @@ import matplotlib.pyplot as plt
 import polars as pl
 
 from analyse_performance import MarketAnalyzer
+from db_info import DatabaseInfo
 from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 from common.cli_utils import Period
-from common.constants import TRADING_DAYS_PER_YEAR, CHECK_MARK_FAT
+from common.constants import TRADING_DAYS_PER_YEAR, CHECK_MARK_FAT, CROSS_MARK_COLOR
 
 logger = get_logger()
 
@@ -34,6 +35,7 @@ class ReportGenerator(BaseMarketAnalyzer):
         matplotlib.use('Agg')  # Use non-interactive backend
 
         self.analyzer = MarketAnalyzer(db_path)
+        self.db_info = DatabaseInfo(db_path)
     
     def analyze(self):
         """Implementation of abstract analyze method."""
@@ -281,10 +283,14 @@ class ReportGenerator(BaseMarketAnalyzer):
         # Get date range from the database
         date_range = self._get_date_range(period)
         
+        # Get database check results
+        check_df, expected_date = self.db_info.get_check_results()
+        
         # Generate HTML
         period_desc = period.description if period else None
         html_content = self._generate_html(filtered_df, plot_files, 
-                                          min_drawdown, min_recovery, period_desc, date_range)
+                                          min_drawdown, min_recovery, period_desc, date_range,
+                                          check_df, expected_date)
         
         # Write to file
         with open(output_file, 'w') as f:
@@ -299,7 +305,9 @@ class ReportGenerator(BaseMarketAnalyzer):
                       min_drawdown: float = None,
                       min_recovery: float = None,
                       period_desc: str = None,
-                      date_range: tuple = None) -> str:
+                      date_range: tuple = None,
+                      check_df: pl.DataFrame = None,
+                      expected_date = None) -> str:
         """Generate HTML content for the report.
         
         Args:
@@ -309,6 +317,8 @@ class ReportGenerator(BaseMarketAnalyzer):
             min_recovery: Minimum normalized recovery threshold used
             period_desc: Period description
             date_range: Tuple of (start_date, end_date) as strings
+            check_df: DataFrame with database check results
+            expected_date: Expected date for latest data
             
         Returns:
             HTML content as string
@@ -533,7 +543,57 @@ class ReportGenerator(BaseMarketAnalyzer):
         html += """            </tbody>
         </table>
     </div>
-    
+"""
+        
+        # Add database check section
+        if check_df is not None and not check_df.is_empty():
+            outdated_df = check_df.filter(pl.col("Current") == CROSS_MARK_COLOR)
+            total_products = len(check_df)
+            outdated_count = len(outdated_df)
+            up_to_date_count = total_products - outdated_count
+            
+            status_color = "#28a745" if outdated_count == 0 else "#dc3545"
+            status_text = "All products up-to-date!" if outdated_count == 0 else f"{outdated_count} product(s) need updating"
+            
+            html += f"""
+    <div class="summary">
+        <h2>📊 Database Status Check</h2>
+        <p><strong>Expected last date (previous work day):</strong> {expected_date.strftime('%Y-%m-%d') if expected_date else 'N/A'}</p>
+        <p style="font-size: 1.2em; color: {status_color}; font-weight: bold;">
+            ✓ {up_to_date_count} / {total_products} products up-to-date • {status_text}
+        </p>
+"""
+            
+            if outdated_count > 0:
+                html += """
+        <table>
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Last Date</th>
+                    <th>Status</th>
+                    <th>Days Behind</th>
+                </tr>
+            </thead>
+            <tbody>
+"""
+                for row in outdated_df.iter_rows(named=True):
+                    days_behind = (expected_date - row['last_date']).days if expected_date and row['last_date'] else 'N/A'
+                    html += f"""                <tr>
+                    <td><strong>{row['productId']}</strong></td>
+                    <td>{row['last_date']}</td>
+                    <td style="color: #dc3545;">⚠️ Needs Update</td>
+                    <td>{days_behind} day(s)</td>
+                </tr>
+"""
+                html += """            </tbody>
+        </table>
+"""
+            
+            html += """    </div>
+"""
+        
+        html += """    
     <h2 style="margin: 40px 0 20px 0; color: #333;">Product Details</h2>
 """
         

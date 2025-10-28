@@ -88,7 +88,8 @@ def cleanup(db_path, products_file):
 
 @cli.command()
 @db_path_option()
-def info(db_path):
+@click.option('--check', is_flag=True, help='Only show products missing data for the previous work day')
+def info(db_path, check):
     """Display information about products in the database.
     
     Shows for each product:
@@ -97,9 +98,11 @@ def info(db_path):
     - Latest closing price
     - Annualized volatility over the last year
     - Annualized volatility over the entire period
+    
+    Use --check to see only products that need updating.
     """
     with CLIContextManager(DatabaseInfo, db_path) as db_info:
-        db_info.display_database_info()
+        db_info.display_database_info(check_only=check)
 
 
 @analyse.command()
