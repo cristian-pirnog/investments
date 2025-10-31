@@ -11,7 +11,6 @@ import numpy as np
 import polars as pl
 from datetime import datetime, timedelta, date
 
-from common.base_analyzer import BaseMarketAnalyzer
 from common.logging_utils import get_logger
 from common.constants import (
     CROSS_MARK_FAT,
@@ -20,6 +19,7 @@ from common.constants import (
     CHECK_MARK_COLOR,
     CROSS_MARK_COLOR,
 )
+from market_data import MarketData
 
 logger = get_logger()
 
@@ -43,8 +43,11 @@ def get_previous_workday() -> date:
     return previous_day
 
 
-class DatabaseInfo(BaseMarketAnalyzer):
+class DatabaseInfo:
     """Handles database information display."""
+
+    def __init__(self, market_data: MarketData):
+        self.market_data = market_data
 
     def calculate_product_info(self) -> pl.DataFrame:
         """Calculate comprehensive information for all products in the database.
@@ -53,8 +56,6 @@ class DatabaseInfo(BaseMarketAnalyzer):
             Polars DataFrame with columns: Product, First Date, Last Date,
             Total Days, Last Price, Volatility (1Y), Volatility (All)
         """
-        self.ensure_connection()
-
         # Fetch all data at once using Polars
         df = self.market_data.get_all_products_data_polars(
             volatility_days=None, period_days=None
@@ -137,7 +138,7 @@ class DatabaseInfo(BaseMarketAnalyzer):
         expected_date = get_previous_workday()
 
         info_df = info_df.with_columns(
-            pl.when(pl.col("Last Date") == expected_date)
+            pl.when(pl.col("Last Date") >= expected_date)
             .then(pl.lit(CHECK_MARK_COLOR))
             .otherwise(pl.lit(CROSS_MARK_COLOR))
             .alias("Current")
@@ -162,23 +163,23 @@ class DatabaseInfo(BaseMarketAnalyzer):
 
         print(
             tabulate(
-                info_df.transpose(), tablefmt="rounded_grid", headers=(info_df.columns)
+                info_df.transpose(), tablefmt=TABULATE_FORMAT, headers=(info_df.columns)
             )
         )
 
     def get_check_results(self) -> tuple[pl.DataFrame, date]:
         """Get database check results for integration into reports.
-        
+
         Returns:
             Tuple of (DataFrame with product info, expected_date)
             The DataFrame includes a 'Current' column with check/cross marks
         """
         info_df = self.calculate_product_info()
         expected_date = get_previous_workday()
-        
+
         if info_df.is_empty():
             return pl.DataFrame(), expected_date
-        
+
         # Add Current column with check/cross marks
         info_df = info_df.with_columns(
             pl.when(pl.col("Last Date") == expected_date)
@@ -186,7 +187,7 @@ class DatabaseInfo(BaseMarketAnalyzer):
             .otherwise(pl.lit(CROSS_MARK_COLOR))
             .alias("Current")
         )
-        
+
         return info_df, expected_date
 
     def analyze(self):
