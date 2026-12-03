@@ -11,9 +11,7 @@ from datetime import datetime, timedelta, date
 import sys
 from typing import List, Dict
 
-from common.logging_utils import get_logger
-
-logger = get_logger()
+from loguru import logger
 
 
 class MarketData:

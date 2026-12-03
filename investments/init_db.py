@@ -20,7 +20,7 @@ logger = get_logger()
 class DatabaseInitializer:
     def __init__(
         self,
-        db_path: str = "market_data.db",
+        market_data: MarketData,
         products_file: str = "resources/products.txt",
     ):
         """Initialize the DatabaseInitializer.
@@ -30,9 +30,8 @@ class DatabaseInitializer:
             products_file: Path to the file containing product symbols
             verbose: If True, print detailed information during operations
         """
-        self.db_path = db_path
         self.products_file = products_file
-        self.market_data = MarketData(db_path)
+        self.market_data = market_data
         self.yahoo_client = YahooFinanceClient()
         self.failed_products = []
 
@@ -63,9 +62,6 @@ class DatabaseInitializer:
             years: Number of years of historical data to fetch
         """
         logger.info(f"Initializing market data database with {years} years of data...")
-
-        # Connect to database
-        self.market_data._connect_db()
 
         # Create table
         self.market_data.create_table()
