@@ -250,7 +250,8 @@ market-watcher/
 │   └── resources/            # Database and products.csv mapping
 ├── outputs/                 # Generated output files (git-ignored)
 │   └── *.png               # Covariance matrix heatmaps and other plots
-├── pyproject.toml           # Project configuration and dependencies
+├── pyproject.toml           # Python package metadata and dependencies
+├── pixi.toml                # Pixi environment and tasks
 ├── README.md                # Project documentation
 ```
 

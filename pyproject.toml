@@ -20,43 +20,6 @@ dependencies = [
     "tabulate>=0.9.0",
 ]
 
-[tool.pixi.workspace]
-channels = ["conda-forge"]
-platforms = ["osx-64", "osx-arm64"]
-
-[tool.pixi.dependencies]
-python = ">=3.8,<4"
-pandas = ">=2.0.0"
-polars = ">=0.20.0"
-pyarrow = ">=10.0.0"
-sqlite = "*"
-click = ">=8.0.0"
-loguru = "*"
-matplotlib = ">=3.5.0"
-seaborn = ">=0.11.0"
-numpy = ">=1.21.0"
-yfinance = ">=0.2.54"
-tabulate = ">=0.9.0"
-
-[tool.pixi.tasks]
-init = "python investments/main.py init"
-init-1y = "python investments/main.py init --period 1y"
-init-2y = "python investments/main.py init --period 2y"
-update = "python investments/main.py update"
-cleanup = "python investments/main.py cleanup"
-analyse-performance = "python investments/main.py analyse performance"
-analyse-performance-1y = "python investments/main.py analyse performance --period 1y"
-analyse-covmat = "python investments/main.py analyse covmat"
-analyse-corr = "python investments/main.py analyse corr"
-plot = "python investments/main.py plot"
-plot-1y = "python investments/main.py plot --period 1y"
-plot-6m = "python investments/main.py plot --period 6m"
-plot-90d = "python investments/main.py plot --period 90d"
-report = "python investments/main.py report"
-info = "python investments/main.py info"
-install = "pixi install"
-
-
 [build-system]
 requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
