@@ -22,6 +22,7 @@ class MarketUpdater:
     """Handles updating market data with latest values."""
 
     def __init__(self, market_data: MarketData, products_file: str):
+    def __init__(self, market_data: MarketData, products_file: str):
         self.products_file = products_file
         self.market_data = market_data
         self.yahoo_client = YahooFinanceClient()

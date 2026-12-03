@@ -120,7 +120,9 @@ class DatabaseInitializer:
             )
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
-            raise RuntimeError(f"Failed to initialize {len(self.failed_products)} product(s)")
+            raise RuntimeError(
+                f"Failed to initialize {len(self.failed_products)} product(s)"
+            )
 
         logger.info(f"\n{CHECK_MARK_FAT} Database initialization completed!")
 
