@@ -10,6 +10,7 @@ from tabulate import tabulate
 import numpy as np
 import polars as pl
 from datetime import datetime, timedelta, date
+from typing import Tuple
 
 from common.logging_utils import get_logger
 from common.constants import (
@@ -54,7 +55,7 @@ class DatabaseInfo:
 
         Returns:
             Polars DataFrame with columns: Product, First Date, Last Date,
-            Total Days, Last Price, Volatility (1Y), Volatility (All)
+            Total Days, Last Price (CHF), Volatility (1Y), Volatility (All)
         """
         # Fetch all data at once using Polars
         df = self.market_data.get_all_products_data_polars(
@@ -76,7 +77,7 @@ class DatabaseInfo:
                 pl.col("date").min().alias("First Date"),
                 pl.col("date").max().alias("Last Date"),
                 pl.col("date").n_unique().alias("Total Days"),
-                pl.col("close").last().alias("Last Price"),
+                pl.col("close").last().alias("Last Price (CHF)"),
             ]
         )
 
@@ -167,7 +168,7 @@ class DatabaseInfo:
             )
         )
 
-    def get_check_results(self) -> tuple[pl.DataFrame, date]:
+    def get_check_results(self) -> Tuple[pl.DataFrame, date]:
         """Get database check results for integration into reports.
 
         Returns:

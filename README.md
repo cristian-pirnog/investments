@@ -13,15 +13,15 @@ A command-line tool for managing and analyzing market data from Yahoo Finance wi
     - `covmat`: Calculate covariance matrix of returns and plot as heatmap
     - `corr`: Calculate correlation matrix of returns and plot as heatmap
 - Fetches data from Yahoo Finance API
-- Reads product symbols from a configurable file (`resources/products.txt`)
+- Reads product symbols and quote currencies from `investments/resources/products.csv`
+- Converts all prices and returns to CHF for plots, reports, and analysis
 - Stores data in SQLite with the following schema:
   - `productId`: Stock symbol (e.g., AAPL)
   - `date`: Trading date
-  - `openBidPrice`: Opening price (approximated from Yahoo Finance Open price)
-  - `openAskPrice`: Opening price (approximated from Yahoo Finance Open price)
-  - `closeBidPrice`: Closing price (approximated from Yahoo Finance Close price)
-  - `closeAskPrice`: Closing price (approximated from Yahoo Finance Close price)
+  - `open`: Yahoo Finance opening price in the product's source currency
+  - `close`: Yahoo Finance closing price in the product's source currency
   - `volume`: Trading volume
+- Stores the product currency mapping and historical CHF exchange rates alongside raw prices
 
 ## Setup
 
@@ -35,7 +35,18 @@ A command-line tool for managing and analyzing market data from Yahoo Finance wi
    pixi install
    ```
 
-3. Customize the product list by editing `products.txt` (one symbol per line)
+3. Customize `investments/resources/products.csv` with one product per row:
+   ```csv
+   IBKR,Yahoo_ID,Currency
+   CHSPI,CHSPI.SW,CHF
+   DBXD,DBXD.DE,EUR
+   ADI,ADI,USD
+   ```
+   `Yahoo_ID` identifies the Yahoo Finance ticker and the existing database records. `Currency` is the currency of the Yahoo price, not the account currency.
+
+4. If you already have a database, run `pixi run update` once to import the CSV mapping and historical CHF exchange rates before running analysis.
+
+Prices remain in their source currency in `market_data`. Read queries convert them to CHF using the FX close on the same date, or the latest earlier FX close within seven days. Analysis fails if a required rate is missing or older than seven days. Yahoo Finance uses `CHF=X` for USD/CHF and `EURCHF=X` for EUR/CHF.
 
 ## Usage
 
@@ -48,7 +59,7 @@ pixi run init-1y   # Initialize with 1 year of data
 pixi run init-2y   # Initialize with 2 years of data
 ```
 - Creates the SQLite database and table structure
-- Fetches historical data for all products in `products.txt`
+- Fetches historical data for all products in `products.csv`
 - Stores the data in the database
 - Default: 5 years of historical data
 
@@ -64,19 +75,19 @@ pixi run python investments/main.py init --period 6m   # 6 months of data
 pixi run update
 ```
 - Updates existing products with the latest market data
-- Adds historical data for any new products found in `products.txt`
+- Adds historical data for any new products found in `products.csv`
 - Only fetches data newer than what's already stored
 
 ### Cleanup Database
 ```bash
 pixi run cleanup
 ```
-- Removes products from the database that are no longer in `products.txt`
+- Removes products from the database that are no longer in `products.csv`
 - Useful when you remove products from your watchlist
 - Shows the number of records deleted for each product
 - Safe to run - only removes products not in the current products file
 
-**Example use case**: If you remove a product from `products.txt`, run this command to clean up its historical data from the database.
+**Example use case**: If you remove a product from `products.csv`, run this command to clean up its historical data from the database.
 
 ### Plot Product Prices
 ```bash
@@ -112,6 +123,8 @@ Period format: `<number><suffix>` where suffix is:
 - `y` for years (e.g., `1y`, `2y`, `5y`)
 - `m` for months (e.g., `6m`, `12m`)
 - `d` for days (e.g., `30d`, `90d`, `180d`)
+
+Period windows are measured back from the latest date stored in the database.
 
 Example with direct product specification:
 ```bash
@@ -186,7 +199,7 @@ You can also run commands directly:
 pixi run python investments/main.py init                            # Initialize with 5 years (default)
 pixi run python investments/main.py init --period 2y                # Initialize with 2 years
 pixi run python investments/main.py update
-pixi run python investments/main.py cleanup                         # Remove products not in products.txt
+pixi run python investments/main.py cleanup                         # Remove products not in products.csv
 pixi run python investments/main.py plot                            # Interactive product selection (all time)
 pixi run python investments/main.py plot TSLA                       # Plot specific product (all time)
 pixi run python investments/main.py plot TSLA --period 1y           # Plot last 1 year
@@ -202,9 +215,9 @@ pixi run python investments/main.py analyse corr
 ### Command Options
 All commands support custom database and products file paths:
 ```bash
-pixi run python investments/main.py init --db-path custom.db --products-file my_products.txt --period 3y
-pixi run python investments/main.py update --db-path custom.db --products-file my_products.txt
-pixi run python investments/main.py cleanup --db-path custom.db --products-file my_products.txt
+pixi run python investments/main.py init --db-path custom.db --products-file my_products.csv --period 3y
+pixi run python investments/main.py update --db-path custom.db --products-file my_products.csv
+pixi run python investments/main.py cleanup --db-path custom.db --products-file my_products.csv
 pixi run python investments/main.py plot --db-path custom.db AAPL
 pixi run python investments/main.py plot --db-path custom.db --period 1y TSLA
 pixi run python investments/main.py analyse performance --db-path custom.db
@@ -227,28 +240,23 @@ market-watcher/
 │   ├── analyse_covmat.py    # Covariance matrix analysis command
 │   ├── plot_prices.py       # Price plotting command
 │   ├── market_data.py       # Core database operations class
-│   └── common/              # Common utilities
+│   ├── common/              # Common utilities
 │       ├── cli_utils.py     # CLI helper functions
 │       ├── error_handling.py # Error handling utilities
 │       ├── file_utils.py    # File operations
 │       ├── logging_utils.py # Logging configuration
-│       └── yahoo_finance_utils.py # Yahoo Finance API client
-├── resources/               # Configuration and resource files
-│   └── products.txt         # Stock symbols list (one per line)
+│       ├── yahoo_finance_utils.py # Yahoo Finance API client
+│       └── fx_utils.py      # Historical CHF exchange rates
+│   └── resources/            # Database and products.csv mapping
 ├── outputs/                 # Generated output files (git-ignored)
 │   └── *.png               # Covariance matrix heatmaps and other plots
 ├── pyproject.toml           # Project configuration and dependencies
 ├── README.md                # Project documentation
-└── market_data.db          # SQLite database (created at runtime)
 ```
 
-## Note on Bid/Ask Prices
+## Price Data
 
-Yahoo Finance provides OHLC (Open, High, Low, Close) data rather than real-time bid/ask spreads. This program uses:
-- Open price as both `openBidPrice` and `openAskPrice`
-- Close price as both `closeBidPrice` and `closeAskPrice`
-
-This is a reasonable approximation for historical analysis purposes.
+Yahoo Finance provides opening and closing prices. The database stores those values in the source currency; it does not store bid/ask spreads. Analysis reads prices in CHF.
 
 ## Dependencies
 
@@ -280,7 +288,7 @@ $ pixi run init-2y
 Initializing market data database with 2 years of data...
 Connected to database: market_data.db
 Market data table created successfully
-Read 10 products from products.txt
+Read 10 products from products.csv
 
 Processing 1/10: AAPL
 Fetched 521 records for AAPL (2 years)
@@ -308,30 +316,9 @@ Added 5 new records for AAPL
 
 ### Analyse Performance Command
 ```bash
-$ pixi run analyse-performance
-Analyzing market performance (all historical data)...
-
-=== Performance Analysis ===
-╭───────────┬──────────┬────────────┬────────────┬──────────────┬──────────────╮
-│ Product   │ Peak $   │ Latest $   │ Lowest $   │ Drawdown %   │ Recovery %   │
-├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
-│ TSLA      │ $479.86  │ $439.31    │ $221.86    │ 8.45%        │ 98.01%       │
-├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
-│ NVDA      │ $192.57  │ $183.22    │ $179.83    │ 4.86%        │ 1.89%        │
-├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
-│ META      │ $789.47  │ $716.92    │ $705.30    │ 9.19%        │ 1.65%        │
-├───────────┼──────────┼────────────┼────────────┼──────────────┼──────────────┤
-│ AAPL      │ $237.49  │ $225.77    │ $218.45    │ 4.94%        │ 3.35%        │
-╰───────────┴──────────┴────────────┴────────────┴──────────────┴──────────────╯
-
-=== Summary ===
-Total products analyzed: 21
-Average drawdown: 5.45%
-Maximum drawdown: 34.27%
-Minimum drawdown: 0.28%
-Average recovery: 9.81%
-✅ Performance analysis completed!
+pixi run analyse-performance
 ```
+Peak, latest, and lowest prices are displayed in CHF. Drawdown and recovery are calculated from CHF prices.
 
 ### Analyse Covariance Matrix Command
 ```bash

@@ -6,10 +6,13 @@ Handles all database operations and data fetching for market analysis.
 """
 
 import sqlite3
+import math
+from bisect import bisect_right
 import polars as pl
 from datetime import datetime, timedelta, date
 import sys
 from typing import List, Dict
+from common.file_utils import Product
 
 from loguru import logger
 
@@ -53,12 +56,120 @@ class MarketData:
         cursor.execute("SELECT DISTINCT productId FROM market_data")
         return [row[0] for row in cursor.fetchall()]
 
+    def sync_products(self, products: List[Product]):
+        """Persist the CSV mapping without changing existing raw price rows."""
+        with self.conn:
+            self.conn.executemany(
+                """INSERT INTO products (productId, ibkr, currency) VALUES (?, ?, ?)
+                   ON CONFLICT(productId) DO UPDATE SET
+                       ibkr = excluded.ibkr, currency = excluded.currency""",
+                [(p.yahoo_id, p.ibkr, p.currency) for p in products],
+            )
+
+    def get_fx_requirements(self):
+        """Return currency and asset date range needing CHF conversion."""
+        return self.conn.execute(
+            """SELECT p.currency, MIN(m.date), MAX(m.date)
+               FROM market_data m JOIN products p ON p.productId = m.productId
+               WHERE p.currency != 'CHF'
+               GROUP BY p.currency"""
+        ).fetchall()
+
+    def require_currency_for_all_products(self):
+        """Reject legacy price rows that have no CSV currency mapping."""
+        missing = [row[0] for row in self.conn.execute(
+            """SELECT DISTINCT m.productId FROM market_data m
+               LEFT JOIN products p ON p.productId = m.productId
+               WHERE p.productId IS NULL ORDER BY m.productId"""
+        )]
+        if missing:
+            raise RuntimeError(
+                "Currency missing for " + ", ".join(missing)
+                + "; add them to products.csv or run cleanup, then update"
+            )
+
+    def insert_fx_rates(self, currency: str, data) -> int:
+        """Store CHF per one unit of source currency for each FX trading day."""
+        records = []
+        for index, (fx_date, row) in enumerate(data.iterrows(), 1):
+            try:
+                rate = float(row["Close"])
+                if not math.isfinite(rate) or rate <= 0:
+                    raise ValueError("FX rate must be positive and finite")
+                records.append((currency, fx_date.date().isoformat(), rate))
+            except (AttributeError, KeyError, TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Invalid {currency}/CHF FX rate at row {index}: {error}"
+                ) from error
+        with self.conn:
+            self.conn.executemany(
+                """INSERT OR REPLACE INTO fx_rates (currency, date, chf_per_unit)
+                   VALUES (?, ?, ?)""",
+                records,
+            )
+        return len(records)
+
+    def _convert_prices_to_chf(self, df: pl.DataFrame) -> pl.DataFrame:
+        """Apply the same-day or latest earlier FX close to every raw price."""
+        if df.is_empty():
+            return df
+        try:
+            currencies = dict(self.conn.execute("SELECT productId, currency FROM products"))
+            fx_rows = self.conn.execute(
+                "SELECT currency, date, chf_per_unit FROM fx_rates ORDER BY currency, date"
+            ).fetchall()
+        except sqlite3.OperationalError as error:
+            raise RuntimeError(
+                "Currency data is missing; run init or update with products.csv"
+            ) from error
+        rates = {}
+        for currency, fx_date, rate in fx_rows:
+            dates, values = rates.setdefault(currency, ([], []))
+            dates.append(fx_date)
+            values.append(rate)
+
+        factors = []
+        for product, price_date in df.select("productId", "date").iter_rows():
+            currency = currencies.get(product)
+            if currency is None:
+                raise RuntimeError(
+                    f"Currency missing for {product}; run init or update with products.csv"
+                )
+            if currency == "CHF":
+                factors.append(1.0)
+                continue
+            fx_dates, fx_values = rates.get(currency, ([], []))
+            index = bisect_right(fx_dates, price_date) - 1
+            if index < 0:
+                raise RuntimeError(
+                    f"No {currency}/CHF rate on or before {price_date} for {product}; run update"
+                )
+            if (date.fromisoformat(price_date) - date.fromisoformat(fx_dates[index])).days > 7:
+                raise RuntimeError(
+                    f"{currency}/CHF rate is more than 7 days old for {product} on {price_date}; run update"
+                )
+            factors.append(fx_values[index])
+
+        converted = df.with_columns(pl.Series("chf_per_unit", factors))
+        converted = converted.with_columns(
+            [(pl.col(column) * pl.col("chf_per_unit")).alias(column)
+             for column in ("open", "close") if column in df.columns]
+        )
+        return converted.drop("chf_per_unit")
+
+    def _period_cutoff(self, days: int):
+        """Anchor all period queries to the latest date in the database."""
+        latest = self.conn.execute("SELECT MAX(date) FROM market_data").fetchone()[0]
+        if latest is None:
+            return None
+        return (date.fromisoformat(latest) - timedelta(days=days)).isoformat()
+
     def get_product_price_history(self, product: str, days: int = None) -> pl.DataFrame:
-        """Get historical price data for a specific product.
+        """Get historical price data for a product, converted to CHF.
 
         Args:
             product: Product symbol (e.g., 'AAPL')
-            days: Optional number of days to limit the data to
+            days: Optional number of calendar days before the database's latest date
 
         Returns:
             Polars DataFrame with columns: date, close, open, volume
@@ -66,13 +177,14 @@ class MarketData:
         # Build the date filter if days is specified
         date_filter = ""
         params = (product,)
-        if days:
-            cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-            date_filter = f"AND date >= ?"
-            params = (product, cutoff_date)
+        if days is not None:
+            cutoff_date = self._period_cutoff(days)
+            if cutoff_date is not None:
+                date_filter = "AND date >= ?"
+                params = (product, cutoff_date)
 
         query = f"""
-            SELECT date, close, open, volume
+            SELECT productId, date, close, open, volume
             FROM market_data
             WHERE productId = ?
             {date_filter}
@@ -80,100 +192,33 @@ class MarketData:
         """
         df = pl.read_database(query, self.conn, execute_options={"parameters": params})
         if not df.is_empty():
+            df = self._convert_prices_to_chf(df).drop("productId")
             df = df.with_columns([pl.col("date").str.to_date("%Y-%m-%d").alias("date")])
         return df
 
     def get_product_statistics(
         self, product: str, days: int = None
     ) -> Dict[str, float]:
-        """Get statistical data for a specific product.
+        """Get CHF price statistics for a specific product.
 
         Args:
             product: Product symbol (e.g., 'AAPL')
-            days: Optional number of days to limit the analysis to
+            days: Optional number of calendar days before the database's latest date
 
         Returns:
             Dictionary containing highest_close, latest_close, lowest_after_peak, and peak_date
         """
-        cursor = self.conn.cursor()
-
-        # Calculate the start date if days parameter is provided
-        date_filter = ""
-        params_base = [product]
-
-        if days:
-            # Get the latest date first
-            cursor.execute(
-                "SELECT MAX(date) FROM market_data WHERE productId = ?", (product,)
-            )
-            latest_date_result = cursor.fetchone()
-            if latest_date_result and latest_date_result[0]:
-                from datetime import datetime, timedelta
-
-                latest_date = datetime.strptime(latest_date_result[0], "%Y-%m-%d")
-                start_date = latest_date - timedelta(days=days)
-                date_filter = " AND date >= ?"
-                params_base.append(start_date.strftime("%Y-%m-%d"))
-
-        # First, get the highest close and latest close
-        query = f"""
-            SELECT 
-                MAX(close) as highest_close,
-                (SELECT close 
-                 FROM market_data 
-                 WHERE productId = ?{date_filter}
-                 ORDER BY date DESC 
-                 LIMIT 1) as latest_close
-            FROM market_data 
-            WHERE productId = ?{date_filter}
-        """
-
-        params = [product] + params_base[1:] + [product] + params_base[1:]
-        cursor.execute(query, params)
-
-        result = cursor.fetchone()
-        if not result or not result[0] or not result[1]:
+        history = self.get_product_price_history(product, days)
+        if history.is_empty():
             return {}
-
-        highest_close = float(result[0])
-        latest_close = float(result[1])
-
-        # Get the date when the highest close occurred
-        query = f"""
-            SELECT date 
-            FROM market_data 
-            WHERE productId = ? AND close = ?{date_filter}
-            ORDER BY date ASC
-            LIMIT 1
-        """
-        cursor.execute(query, [product, highest_close] + params_base[1:])
-
-        peak_date_result = cursor.fetchone()
-        if not peak_date_result:
-            return {"highest_close": highest_close, "latest_close": latest_close}
-
-        peak_date = peak_date_result[0]
-
-        # Get the lowest close after the peak date
-        query = f"""
-            SELECT MIN(close)
-            FROM market_data 
-            WHERE productId = ? AND date >= ?{date_filter}
-        """
-        cursor.execute(query, [product, peak_date] + params_base[1:])
-
-        lowest_result = cursor.fetchone()
-        lowest_after_peak = (
-            float(lowest_result[0])
-            if lowest_result and lowest_result[0]
-            else latest_close
-        )
-
+        closes = history["close"].to_list()
+        highest_close = max(closes)
+        peak_index = closes.index(highest_close)
         return {
             "highest_close": highest_close,
-            "latest_close": latest_close,
-            "lowest_after_peak": lowest_after_peak,
-            "peak_date": peak_date,
+            "latest_close": closes[-1],
+            "lowest_after_peak": min(closes[peak_index:]),
+            "peak_date": history["date"][peak_index].isoformat(),
         }
 
     def get_price_data_for_period(self, days: int) -> pl.DataFrame:
@@ -218,6 +263,7 @@ class MarketData:
             logger.warning(f"No data found for the last {days} days")
             return pl.DataFrame()
 
+        df = self._convert_prices_to_chf(df)
         # Convert date column
         df = df.with_columns([pl.col("date").str.to_date("%Y-%m-%d").alias("date")])
 
@@ -232,7 +278,7 @@ class MarketData:
     def get_all_products_data_polars(
         self, volatility_days: int = None, period_days: int = None
     ) -> pl.DataFrame:
-        """Get price data for all products using Polars (vectorized).
+        """Get CHF price data for all products using Polars (vectorized).
 
         Args:
             volatility_days: Number of days for volatility calculation window
@@ -284,6 +330,11 @@ class MarketData:
         # Execute query and load directly into Polars
         df = pl.read_database(query, self.conn, execute_options={"parameters": params})
 
+        if df.is_empty():
+            return pl.DataFrame()
+
+        df = self._convert_prices_to_chf(df)
+
         # Convert date column to proper date type
         df = df.with_columns([pl.col("date").str.to_date("%Y-%m-%d").alias("date")])
 
@@ -329,7 +380,7 @@ class MarketData:
         }
 
     def create_table(self):
-        """Create the market_data table if it doesn't exist."""
+        """Create price, product, and FX tables if they do not exist."""
         create_table_sql = """
         CREATE TABLE IF NOT EXISTS market_data (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -345,6 +396,21 @@ class MarketData:
         try:
             cursor = self.conn.cursor()
             cursor.execute(create_table_sql)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS products (
+                    productId TEXT PRIMARY KEY,
+                    ibkr TEXT NOT NULL,
+                    currency TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS fx_rates (
+                    currency TEXT NOT NULL,
+                    date DATE NOT NULL,
+                    chf_per_unit REAL NOT NULL CHECK (chf_per_unit > 0),
+                    PRIMARY KEY (currency, date)
+                )
+            """)
             self.conn.commit()
             logger.debug("Market data table created successfully")
         except sqlite3.Error as e:
@@ -372,43 +438,38 @@ class MarketData:
                 return 0
             df = data
         else:
-            return 0
+            raise TypeError("Market data must be a pandas or Polars DataFrame")
 
-        cursor = self.conn.cursor()
-        records_added = 0
-
-        # Iterate through rows
-        for row in df.iter_rows(named=True):
+        records = []
+        for index, row in enumerate(df.iter_rows(named=True), 1):
             try:
-                # Handle both 'Date' (pandas index) and 'date' column names
                 date_val = row.get("Date") or row.get("date")
-                if hasattr(date_val, "strftime"):
-                    date_str = date_val.strftime("%Y-%m-%d")
+                if isinstance(date_val, datetime):
+                    date_str = date_val.date().isoformat()
+                elif isinstance(date_val, date):
+                    date_str = date_val.isoformat()
                 else:
-                    date_str = str(date_val)
+                    date_str = date.fromisoformat(str(date_val)).isoformat()
+                open_price = float(row["Open"])
+                close_price = float(row["Close"])
+                volume = int(row["Volume"])
+                if not (math.isfinite(open_price) and math.isfinite(close_price)):
+                    raise ValueError("prices must be finite")
+                if open_price <= 0 or close_price <= 0 or volume < 0:
+                    raise ValueError("prices must be positive and volume nonnegative")
+                records.append((symbol, date_str, open_price, close_price, volume))
+            except (KeyError, TypeError, ValueError, OverflowError) as e:
+                raise ValueError(f"Invalid market data for {symbol} at row {index}: {e}") from e
 
-                cursor.execute(
-                    """
-                    INSERT OR REPLACE INTO market_data 
-                    (productId, date, open, close, volume)
-                    VALUES (?, ?, ?, ?, ?)
-                """,
-                    (
-                        symbol,
-                        date_str,
-                        float(row["Open"]),
-                        float(row["Close"]),
-                        int(row["Volume"]),
-                    ),
-                )
-                records_added += 1
-            except Exception as e:
-                logger.error(f"Error storing data for {symbol}:\n\t\t{e}")
-                continue
-
-        self.conn.commit()
-        logger.debug(f"\tStored {records_added} records for {symbol}")
-        return records_added
+        with self.conn:
+            self.conn.executemany(
+                """INSERT OR REPLACE INTO market_data
+                   (productId, date, open, close, volume)
+                   VALUES (?, ?, ?, ?, ?)""",
+                records,
+            )
+        logger.debug(f"\tStored {len(records)} records for {symbol}")
+        return len(records)
 
     def get_latest_date_for_product(self, symbol: str) -> date:
         """Get the latest date for a given product in the database.

@@ -10,7 +10,8 @@ from typing import List
 
 from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
-from common.file_utils import read_products_from_file
+from common.file_utils import Product, read_products_from_file
+from common.fx_utils import refresh_fx_rates
 from common.logging_utils import get_logger
 from common.constants import CHECK_MARK_FAT, CROSS_MARK_FAT
 
@@ -21,7 +22,7 @@ class DatabaseInitializer:
     def __init__(
         self,
         market_data: MarketData,
-        products_file: str = "resources/products.txt",
+        products_file: str = "resources/products.csv",
     ):
         """Initialize the DatabaseInitializer.
 
@@ -35,11 +36,11 @@ class DatabaseInitializer:
         self.yahoo_client = YahooFinanceClient()
         self.failed_products = []
 
-    def read_products(self) -> List[str]:
-        """Read product symbols from file.
+    def read_products(self) -> List[Product]:
+        """Read product mappings from the CSV file.
 
         Returns:
-            List of product symbols
+            Product mappings
         """
         return read_products_from_file(self.products_file)
 
@@ -70,11 +71,13 @@ class DatabaseInitializer:
         products = self.read_products()
 
         if not products:
-            logger.warning("No products found to process")
-            return
+            raise ValueError("Products CSV is empty")
+
+        self.market_data.sync_products(products)
 
         # Fetch and store data for each product
-        for i, symbol in enumerate(products, 1):
+        for i, product in enumerate(products, 1):
+            symbol = product.yahoo_id
             # In non-verbose mode, use info level for one-line status
             logger.info(f"Processing {i}/{len(products)}: {symbol}...", keep=True)
 
@@ -104,6 +107,8 @@ class DatabaseInitializer:
                 logger.debug(f"Error processing {symbol}:\n\t\t{e}")
                 logger.info(f"\t{CROSS_MARK_FAT} Failed")
 
+        refresh_fx_rates(self.market_data, self.yahoo_client)
+
         # Show summary
         if verbose:
             self.market_data.print_database_summary()
@@ -115,10 +120,10 @@ class DatabaseInitializer:
             )
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
+            raise RuntimeError(f"Failed to initialize {len(self.failed_products)} product(s)")
 
         logger.info(f"\n{CHECK_MARK_FAT} Database initialization completed!")
 
     def close(self):
-        """Close database connection and yahoo client."""
-        self.market_data._close()
+        """Close the Yahoo Finance session; the caller owns the database."""
         self.yahoo_client.close()

@@ -8,10 +8,10 @@ Handles updating market data with the latest values from Yahoo Finance.
 from typing import List
 from datetime import datetime, timedelta
 
-from init_db import DatabaseInitializer
 from market_data import MarketData
 from common.yahoo_finance_utils import YahooFinanceClient
-from common.file_utils import read_products_from_file
+from common.file_utils import Product, read_products_from_file
+from common.fx_utils import refresh_fx_rates
 from common.logging_utils import get_logger
 from common.constants import CHECK_MARK_FAT, CROSS_MARK_FAT
 
@@ -27,13 +27,9 @@ class MarketUpdater:
         self.yahoo_client = YahooFinanceClient()
         self.failed_products = []
 
-    def get_products_from_file(self) -> List[str]:
-        """Read product symbols from file."""
-        try:
-            return read_products_from_file(self.products_file)
-        except (FileNotFoundError, IOError) as e:
-            logger.error(f"Error:\n\t\t{e}")
-            return []
+    def get_products_from_file(self) -> List[Product]:
+        """Read product mappings from the CSV file."""
+        return read_products_from_file(self.products_file)
 
     def fetch_recent_data(self, symbol: str, start_date: str):
         """Fetch recent data for a symbol since the given date (from yfinance)."""
@@ -43,9 +39,15 @@ class MarketUpdater:
         """Update market data for all products."""
         logger.info("Updating market data\n")
 
+        self.market_data.create_table()
+        products = self.get_products_from_file()
+        if not products:
+            raise ValueError("Products CSV is empty")
+        self.market_data.sync_products(products)
+
         # Get existing products and products from file
         existing_products = set(self.market_data.get_all_products())
-        file_products = set(self.get_products_from_file())
+        file_products = {product.yahoo_id for product in products}
 
         # Products to update (existing ones)
         products_to_update = existing_products.intersection(file_products)
@@ -100,18 +102,12 @@ class MarketUpdater:
             logger.info(
                 f"\nAdding historical data for {len(new_products)} new products..."
             )
-            initializer = DatabaseInitializer(self.db_path, self.products_file)
-            initializer.market_data = (
-                self.market_data
-            )  # Reuse existing MarketData instance
-            initializer.yahoo_client = self.yahoo_client  # Reuse existing client
-
             total_new = len(new_products)
             for i, symbol in enumerate(sorted(new_products), 1):
                 logger.info(f"Processing {i}/{total_new}: {symbol}...", keep=True)
 
                 try:
-                    historical_data = initializer.fetch_historical_data(symbol)
+                    historical_data = self.yahoo_client.fetch_historical_data(symbol)
 
                     if historical_data.empty:
                         self.failed_products.append(symbol)
@@ -133,6 +129,8 @@ class MarketUpdater:
                     logger.info(f"\t{CROSS_MARK_FAT} Failed")
                     logger.debug(f"Error adding {symbol}:\n\t\t{e}")
 
+        refresh_fx_rates(self.market_data, self.yahoo_client)
+
         # Print failed products if any
         if self.failed_products:
             logger.warning(
@@ -140,12 +138,12 @@ class MarketUpdater:
             )
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
+            raise RuntimeError(f"Failed to update {len(self.failed_products)} product(s)")
 
         logger.info(f"\n{CHECK_MARK_FAT} Market data update completed!")
 
     def close(self):
-        """Close database connection and yahoo client."""
-        self.market_data._close()
+        """Close the Yahoo Finance session; the caller owns the database."""
         self.yahoo_client.close()
 
 

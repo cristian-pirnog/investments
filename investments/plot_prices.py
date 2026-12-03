@@ -187,7 +187,7 @@ class PricePlotter:
             df["date"], df["close"], linewidth=2, color="#2E86AB", label="Close Price"
         )
         # ax1.fill_between(df['date'], df['low'], df['high'], alpha=0.2, color='#A23B72', label='Daily Range')
-        ax1.set_ylabel("Price ($)", fontsize=12, fontweight="bold")
+        ax1.set_ylabel("Price (CHF)", fontsize=12, fontweight="bold")
         ax1.grid(True, alpha=0.3, linestyle="--")
         ax1.legend(loc="best", framealpha=0.9)
         ax1.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
@@ -210,7 +210,7 @@ class PricePlotter:
             zorder=5,
         )
         ax1.annotate(
-            f"${latest_price:.2f}",
+            f"CHF {latest_price:.2f}",
             xy=(latest_date, latest_price),
             xytext=(10, 0),
             textcoords="offset points",
@@ -271,7 +271,7 @@ class PricePlotter:
                         markeredgewidth=2,
                     )
                     ax1.annotate(
-                        f"Peak\n${peak_row['close']:.2f}",
+                        f"Peak\nCHF {peak_row['close']:.2f}",
                         xy=(peak_row["date"], peak_row["close"]),
                         xytext=(0, 20),
                         textcoords="offset points",
@@ -295,7 +295,7 @@ class PricePlotter:
                         markeredgewidth=2,
                     )
                     ax1.annotate(
-                        f"Lowest\n${lowest_row['close']:.2f}",
+                        f"Lowest\nCHF {lowest_row['close']:.2f}",
                         xy=(lowest_row["date"], lowest_row["close"]),
                         xytext=(0, -30),
                         textcoords="offset points",
@@ -314,9 +314,9 @@ class PricePlotter:
                 stats_text = (
                     f"Performance Metrics\n"
                     f"{'=' * 20}\n"
-                    f"Peak Price:    ${highest_close:>8.2f}\n"
-                    f"Latest Price:  ${latest_close:>8.2f}\n"
-                    f"Lowest Price:  ${lowest_after_peak:>8.2f}\n"
+                    f"Peak Price:    CHF {highest_close:>8.2f}\n"
+                    f"Latest Price:  CHF {latest_close:>8.2f}\n"
+                    f"Lowest Price:  CHF {lowest_after_peak:>8.2f}\n"
                     f"Drawdown:      {drawdown_pct:>7.2f}%\n"
                     f"Recovery:      {recovery_pct:>7.2f}%"
                 )

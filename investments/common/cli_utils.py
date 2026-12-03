@@ -19,7 +19,7 @@ def _curr_dir() -> Path:
 
 # Common default paths
 DEFAULT_DB_PATH = f'{_curr_dir()}/resources/market_data.db'
-DEFAULT_PRODUCTS_FILE = f'{_curr_dir()}/resources/products.txt'
+DEFAULT_PRODUCTS_FILE = f'{_curr_dir()}/resources/products.csv'
 
 
 @dataclass

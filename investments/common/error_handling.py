@@ -7,7 +7,7 @@ Provides reusable error handling patterns for CLI commands.
 
 from functools import wraps
 from typing import Callable, Any
-from common.constants import CROSS_MARK_FAT
+import click
 
 from common.logging_utils import get_logger
 
@@ -37,9 +37,9 @@ def handle_cli_errors(close_method: str = "close"):
             try:
                 return func(*args, **kwargs)
             except KeyboardInterrupt:
-                print("\n⚠️  Process interrupted by user")
+                raise click.Abort()
             except Exception as e:
-                print(f"{CROSS_MARK_FAT} An error occurred:\n\t\t{e}")
+                raise click.ClickException(str(e)) from e
             finally:
                 if instance and hasattr(instance, close_method):
                     getattr(instance, close_method)()
@@ -75,11 +75,6 @@ class CLIContextManager:
     def __exit__(self, exc_type, exc_val, exc_tb):
         """Handle cleanup and error reporting."""
         logger.debug(f"Exiting context manager for instance {self.instance_factory}")
-        if exc_type is KeyboardInterrupt:
-            print("\n⚠️  Process interrupted by user")
-        elif exc_type is not None:
-            print(f"{CROSS_MARK_FAT} An error occurred: {exc_val}")
-
         # Always try to close the instance
         if self.instance and hasattr(self.instance, "close"):
             try:
@@ -87,5 +82,9 @@ class CLIContextManager:
             except Exception as close_error:
                 print(f"Warning: Error during cleanup: {close_error}")
 
-        # Suppress the exception (it's been handled)
-        return True
+        if exc_type is not None:
+            if issubclass(exc_type, KeyboardInterrupt):
+                raise click.Abort() from exc_val
+            if not issubclass(exc_type, click.ClickException):
+                raise click.ClickException(str(exc_val)) from exc_val
+        return False

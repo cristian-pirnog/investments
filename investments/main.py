@@ -73,9 +73,11 @@ def init(db_path, products_file, verbose, period):
     years = max(1, (period.days + 364) // 365) if period and period.days else 5
 
     with CLIContextManager(MarketData, db_path) as market_data:
-        DatabaseInitializer(market_data, products_file).initialize_database(
-            years=years, verbose=verbose
-        )
+        initializer = DatabaseInitializer(market_data, products_file)
+        try:
+            initializer.initialize_database(years=years, verbose=verbose)
+        finally:
+            initializer.close()
 
 
 @cli.command()
@@ -85,13 +87,17 @@ def update(db_path, products_file, verbose):
     """Update the database with the latest market data."""
     setup_logging(verbose)
     with CLIContextManager(MarketData, db_path) as market_data:
-        MarketUpdater(market_data, products_file).update_market_data()
+        updater = MarketUpdater(market_data, products_file)
+        try:
+            updater.update_market_data()
+        finally:
+            updater.close()
 
 
 @cli.command()
 @common_db_options()
 def cleanup(db_path, products_file):
-    """Remove products from database that are not in products.txt."""
+    """Remove products from database that are not in products.csv."""
     from cleanup import DatabaseCleanup
 
     with CLIContextManager(MarketData, db_path) as market_data:

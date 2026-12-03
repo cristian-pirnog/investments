@@ -164,7 +164,7 @@ class ReportGenerator:
                     markeredgewidth=2,
                 )
                 ax.annotate(
-                    f"${highest_close:.2f}",
+                    f"CHF {highest_close:.2f}",
                     xy=(peak_row["date"], peak_row["close"]),
                     xytext=(10, 10),
                     textcoords="offset points",
@@ -191,7 +191,7 @@ class ReportGenerator:
                     markeredgewidth=2,
                 )
                 ax.annotate(
-                    f"${lowest_after_peak:.2f}",
+                    f"CHF {lowest_after_peak:.2f}",
                     xy=(lowest_row["date"], lowest_row["close"]),
                     xytext=(10, -15),
                     textcoords="offset points",
@@ -218,7 +218,7 @@ class ReportGenerator:
                 markeredgewidth=2,
             )
             ax.annotate(
-                f"${latest_close:.2f}",
+                f"CHF {latest_close:.2f}",
                 xy=(latest_row["date"], latest_row["close"]),
                 xytext=(-50, 10),
                 textcoords="offset points",
@@ -286,7 +286,7 @@ class ReportGenerator:
                 )
 
         ax.set_xlabel("Date", fontsize=11)
-        ax.set_ylabel("Price ($)", fontsize=11)
+        ax.set_ylabel("Price (CHF)", fontsize=11)
         ax.grid(True, alpha=0.3, linestyle="--")
         ax.legend(loc="best", framealpha=0.9, fontsize=9)
         plt.tight_layout()
@@ -658,9 +658,9 @@ class ReportGenerator:
             html += f"""                <tr>
                     <td><strong>{product}</strong></td>
                     <td {volatility_style}>{row["volatility_percent"]:.2f}%</td>
-                    <td>${row["highest_close"]:.2f}</td>
-                    <td>${row["latest_close"]:.2f}</td>
-                    <td>${row["lowest_after_peak"]:.2f}</td>
+                    <td>CHF {row["highest_close"]:.2f}</td>
+                    <td>CHF {row["latest_close"]:.2f}</td>
+                    <td>CHF {row["lowest_after_peak"]:.2f}</td>
                     <td {drawdown_style}>{row["drawdown_percent"]:.2f}%</td>
                     <td {norm_dd_style}><strong>{row["normalized_drawdown"]:.2f}</strong></td>
                     <td {recovery_style}>{row["recovery_percent"]:.2f}%</td>

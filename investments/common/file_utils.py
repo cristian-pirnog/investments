@@ -1,11 +1,8 @@
-#!/usr/bin/env python3
-"""
-File Utilities
+"""Read and validate the product and currency mapping."""
 
-Common functions for file operations across the application.
-"""
-
-import os
+import csv
+from dataclasses import dataclass
+from pathlib import Path
 from typing import List
 
 from .logging_utils import get_logger
@@ -13,27 +10,37 @@ from .logging_utils import get_logger
 logger = get_logger()
 
 
-def read_products_from_file(products_file: str) -> List[str]:
-    """
-    Read product symbols from a text file.
-    
-    Args:
-        products_file: Path to the file containing product symbols (one per line)
-        
-    Returns:
-        List of product symbols, empty list if file not found or error occurs
-        
-    Raises:
-        FileNotFoundError: If the products file doesn't exist
-        IOError: If there's an error reading the file
-    """
-    if not os.path.exists(products_file):
+@dataclass(frozen=True)
+class Product:
+    ibkr: str
+    yahoo_id: str
+    currency: str
+
+
+def read_products_from_file(products_file: str) -> List[Product]:
+    """Read IBKR, Yahoo_ID, Currency rows from a UTF-8 CSV file."""
+    products = []
+    seen_yahoo_ids = set()
+    if not Path(products_file).is_file():
         raise FileNotFoundError(f"Products file not found: {products_file}")
-    
-    try:
-        with open(products_file, 'r') as f:
-            products = [line.strip() for line in f if line.strip()]
-        logger.debug(f"Read {len(products)} products from {products_file}")
-        return products
-    except IOError as e:
-        raise IOError(f"Error reading products file:\n\t\t{e}")
+    with open(products_file, newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        required = {"IBKR", "Yahoo_ID", "Currency"}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError(
+                f"Products CSV must contain columns: {', '.join(sorted(required))}"
+            )
+        for line_number, row in enumerate(reader, 2):
+            if None in row:
+                raise ValueError(f"Unexpected extra column on line {line_number}")
+            ibkr = (row["IBKR"] or "").strip()
+            yahoo_id = (row["Yahoo_ID"] or "").strip()
+            currency = (row["Currency"] or "").strip().upper()
+            if not ibkr or not yahoo_id or len(currency) != 3 or not currency.isalpha():
+                raise ValueError(f"Invalid product on line {line_number}")
+            if yahoo_id in seen_yahoo_ids:
+                raise ValueError(f"Duplicate Yahoo_ID {yahoo_id} on line {line_number}")
+            seen_yahoo_ids.add(yahoo_id)
+            products.append(Product(ibkr, yahoo_id, currency))
+    logger.debug(f"Read {len(products)} products from {products_file}")
+    return products

@@ -3,7 +3,7 @@
 Database Cleanup Module
 
 This module handles cleanup of products from the database that are no longer
-in the products.txt file.
+in the products.csv file.
 """
 
 from typing import List
@@ -20,7 +20,7 @@ class DatabaseCleanup:
     def __init__(
         self,
         market_data: MarketData,
-        products_file: str = "resources/products.txt",
+        products_file: str = "resources/products.csv",
     ):
         """Initialize the DatabaseCleanup.
 
@@ -37,17 +37,17 @@ class DatabaseCleanup:
         Returns:
             List of product symbols
         """
-        return read_products_from_file(self.products_file)
+        return [product.yahoo_id for product in read_products_from_file(self.products_file)]
 
     def cleanup_database(self):
-        """Remove products from database that are not in products.txt."""
+        """Remove products from database that are not in products.csv."""
         logger.info("Cleaning up database...")
 
         # Read products from file
         current_products = self.read_products()
 
         if not current_products:
-            logger.warning("No products found in products.txt")
+            logger.warning("No products found in products.csv")
             return
 
         # Get all products currently in the database
@@ -62,7 +62,7 @@ class DatabaseCleanup:
 
         if not products_to_remove:
             logger.info(
-                f"{CHECK_MARK_FAT} No products to clean up - all database products are in products.txt"
+                f"{CHECK_MARK_FAT} No products to clean up - all database products are in products.csv"
             )
             return
 

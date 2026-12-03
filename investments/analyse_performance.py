@@ -30,6 +30,42 @@ class MarketAnalyzer:
     def __init__(self, market_data: MarketData):
         self.market_data = market_data
 
+    @staticmethod
+    def _price_metrics(df_stats: pl.DataFrame) -> pl.DataFrame:
+        """Calculate peak, post-peak trough, drawdown, and recovery once."""
+        stats_agg = df_stats.group_by("productId").agg(
+            pl.col("close").max().alias("highest_close"),
+            pl.col("close").last().alias("latest_close"),
+            pl.col("close").arg_max().alias("peak_idx"),
+        )
+        rows = df_stats.with_columns(
+            (pl.col("date").cum_count().over("productId") - 1).alias("idx")
+        ).join(stats_agg.select("productId", "peak_idx"), on="productId")
+        troughs = (
+            rows.filter(pl.col("idx") >= pl.col("peak_idx"))
+            .group_by("productId")
+            .agg(pl.col("close").min().alias("lowest_after_peak"))
+        )
+        return (
+            stats_agg.join(troughs, on="productId")
+            .with_columns(
+                (pl.col("highest_close") - pl.col("latest_close")).alias("drawdown_amount"),
+                (
+                    (pl.col("highest_close") - pl.col("latest_close"))
+                    / pl.col("highest_close") * 100
+                ).alias("drawdown_percent"),
+                (pl.col("latest_close") - pl.col("lowest_after_peak")).alias("recovery_amount"),
+                pl.when(pl.col("lowest_after_peak") > 0)
+                .then(
+                    (pl.col("latest_close") - pl.col("lowest_after_peak"))
+                    / pl.col("lowest_after_peak") * 100
+                )
+                .otherwise(0)
+                .alias("recovery_percent"),
+            )
+            .drop("peak_idx")
+        )
+
     def calculate_drawdowns(self, period: Optional[Period] = None) -> pl.DataFrame:
         """Calculate drawdown and recovery for all products using vectorized Polars operations.
 
@@ -60,65 +96,7 @@ class MarketAnalyzer:
             min_date_period = max_date - timedelta(days=period_days)
             df_stats = df_stats.filter(pl.col("date") >= min_date_period)
 
-        # Calculate statistics for all products vectorized
-        stats_agg = df_stats.group_by("productId").agg(
-            [
-                pl.col("close").max().alias("highest_close"),
-                pl.col("close").last().alias("latest_close"),
-                pl.col("close").arg_max().alias("peak_idx"),
-            ]
-        )
-
-        # Find lowest price after peak for each product (vectorized)
-        df_with_idx = df_stats.with_columns(
-            [pl.col("date").cum_count().over("productId").alias("idx")]
-        )
-
-        # Join with peak indices
-        df_with_peak = df_with_idx.join(
-            stats_agg.select(["productId", "peak_idx"]), on="productId", how="left"
-        )
-
-        # Filter to dates after peak and find minimum
-        lowest_after_peak = (
-            df_with_peak.filter(pl.col("idx") >= pl.col("peak_idx"))
-            .group_by("productId")
-            .agg([pl.col("close").min().alias("lowest_after_peak")])
-        )
-
-        # Combine all statistics
-        final_df = stats_agg.join(lowest_after_peak, on="productId", how="left")
-
-        # Calculate drawdown and recovery metrics (vectorized)
-        final_df = final_df.with_columns(
-            [
-                (pl.col("highest_close") - pl.col("latest_close")).alias(
-                    "drawdown_amount"
-                ),
-                (
-                    (pl.col("highest_close") - pl.col("latest_close"))
-                    / pl.col("highest_close")
-                    * 100
-                ).alias("drawdown_percent"),
-                (pl.col("latest_close") - pl.col("lowest_after_peak")).alias(
-                    "recovery_amount"
-                ),
-                (
-                    pl.when(pl.col("lowest_after_peak") > 0)
-                    .then(
-                        (pl.col("latest_close") - pl.col("lowest_after_peak"))
-                        / pl.col("lowest_after_peak")
-                        * 100
-                    )
-                    .otherwise(0)
-                ).alias("recovery_percent"),
-            ]
-        )
-
-        # Drop the peak_idx column as it's not needed in output
-        final_df = final_df.drop("peak_idx")
-
-        return final_df
+        return self._price_metrics(df_stats)
 
     def calculate_volatilities(
         self, period: Optional[Period] = None, volatility_days: int = DAYS_PER_YEAR
@@ -137,9 +115,11 @@ class MarketAnalyzer:
         # Determine period days for statistics
         period_days = period.days if period else None
 
-        # Fetch all data at once using Polars (single query!)
+        # An omitted performance period means all historical prices. The
+        # volatility window is applied separately below.
         df = self.market_data.get_all_products_data_polars(
-            volatility_days=volatility_days, period_days=period_days
+            volatility_days=volatility_days if period_days is not None else None,
+            period_days=period_days,
         )
 
         if df.is_empty():
@@ -191,68 +171,8 @@ class MarketAnalyzer:
             min_date_period = max_date - timedelta(days=period_days)
             df_stats = df_stats.filter(pl.col("date") >= min_date_period)
 
-        # Calculate statistics for all products vectorized
-        stats_agg = df_stats.group_by("productId").agg(
-            [
-                pl.col("close").max().alias("highest_close"),
-                pl.col("close").last().alias("latest_close"),
-                pl.col("close").arg_max().alias("peak_idx"),
-            ]
-        )
-
-        # Find lowest price after peak for each product
-        df_with_idx = df_stats.with_columns(
-            [pl.col("date").cum_count().over("productId").alias("idx")]
-        )
-
-        # Join with peak indices
-        df_with_peak = df_with_idx.join(
-            stats_agg.select(["productId", "peak_idx"]), on="productId", how="left"
-        )
-
-        # Filter to dates after peak and find minimum
-        lowest_after_peak = (
-            df_with_peak.filter(pl.col("idx") >= pl.col("peak_idx"))
-            .group_by("productId")
-            .agg([pl.col("close").min().alias("lowest_after_peak")])
-        )
-
-        # Combine all statistics
-        all_stats = stats_agg.join(lowest_after_peak, on="productId", how="left")
-
-        # Join volatility with statistics
-        final_df = volatility_stats.join(all_stats, on="productId", how="inner")
-
-        # Calculate drawdown and recovery metrics (vectorized)
-        final_df = final_df.with_columns(
-            [
-                (pl.col("highest_close") - pl.col("latest_close")).alias(
-                    "drawdown_amount"
-                ),
-                (
-                    (pl.col("highest_close") - pl.col("latest_close"))
-                    / pl.col("highest_close")
-                    * 100
-                ).alias("drawdown_percent"),
-                (pl.col("latest_close") - pl.col("lowest_after_peak")).alias(
-                    "recovery_amount"
-                ),
-                (
-                    pl.when(pl.col("lowest_after_peak") > 0)
-                    .then(
-                        (pl.col("latest_close") - pl.col("lowest_after_peak"))
-                        / pl.col("lowest_after_peak")
-                        * 100
-                    )
-                    .otherwise(0)
-                ).alias("recovery_percent"),
-            ]
-        )
-
-        # Drop intermediate columns
-        final_df = final_df.drop(["n_returns", "peak_idx"])
-
-        return final_df
+        price_metrics = self._price_metrics(df_stats)
+        return volatility_stats.join(price_metrics, on="productId", how="inner").drop("n_returns")
 
     def analyze(self):
         """Implementation of abstract analyze method."""
@@ -284,9 +204,9 @@ class MarketAnalyzer:
             table_data.append(
                 [
                     row["productId"],
-                    f"${row['highest_close']:.2f}",
-                    f"${row['latest_close']:.2f}",
-                    f"${row['lowest_after_peak']:.2f}",
+                    f"CHF {row['highest_close']:.2f}",
+                    f"CHF {row['latest_close']:.2f}",
+                    f"CHF {row['lowest_after_peak']:.2f}",
                     f"{row['drawdown_percent']:.2f}%",
                     f"{row['recovery_percent']:.2f}%",
                 ]
@@ -295,9 +215,9 @@ class MarketAnalyzer:
         # Print table using tabulate (keep using print for actual output)
         headers = [
             "Product",
-            "Peak $",
-            "Latest $",
-            "Lowest $",
+            "Peak CHF",
+            "Latest CHF",
+            "Lowest CHF",
             "Drawdown %",
             "Recovery %",
         ]
