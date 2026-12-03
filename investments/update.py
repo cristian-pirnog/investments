@@ -21,10 +21,9 @@ logger = get_logger()
 class MarketUpdater:
     """Handles updating market data with latest values."""
 
-    def __init__(self, db_path: str, products_file: str):
-        self.db_path = db_path
+    def __init__(self, market_data: MarketData, products_file: str):
         self.products_file = products_file
-        self.market_data = MarketData(db_path)
+        self.market_data = market_data
         self.yahoo_client = YahooFinanceClient()
         self.failed_products = []
 
@@ -43,9 +42,6 @@ class MarketUpdater:
     def update_market_data(self):
         """Update market data for all products."""
         logger.info("Updating market data\n")
-
-        # Connect to database
-        self.market_data._connect_db()
 
         # Get existing products and products from file
         existing_products = set(self.market_data.get_all_products())
