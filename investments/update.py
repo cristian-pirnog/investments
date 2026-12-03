@@ -22,7 +22,6 @@ class MarketUpdater:
     """Handles updating market data with latest values."""
 
     def __init__(self, market_data: MarketData, products_file: str):
-    def __init__(self, market_data: MarketData, products_file: str):
         self.products_file = products_file
         self.market_data = market_data
         self.yahoo_client = YahooFinanceClient()
@@ -139,7 +138,9 @@ class MarketUpdater:
             )
             for product in self.failed_products:
                 logger.warning(f"  - {product}")
-            raise RuntimeError(f"Failed to update {len(self.failed_products)} product(s)")
+            raise RuntimeError(
+                f"Failed to update {len(self.failed_products)} product(s)"
+            )
 
         logger.info(f"\n{CHECK_MARK_FAT} Market data update completed!")
 
