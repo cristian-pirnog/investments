@@ -183,7 +183,7 @@ class DatabaseInfo:
 
         # Add Current column with check/cross marks
         info_df = info_df.with_columns(
-            pl.when(pl.col("Last Date") == expected_date)
+            pl.when(pl.col("Last Date") >= expected_date)
             .then(pl.lit(CHECK_MARK_COLOR))
             .otherwise(pl.lit(CROSS_MARK_COLOR))
             .alias("Current")

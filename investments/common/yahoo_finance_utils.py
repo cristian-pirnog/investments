@@ -40,7 +40,9 @@ class YahooFinanceClient:
         """
 
         ticker = yf.Ticker(symbol, session=self.session)
-        hist = ticker.history(period=f"{years}y")
+        # Yahoo's end boundary is exclusive. Ending at today keeps the latest
+        # possible row at yesterday, including when this runs during market hours.
+        hist = ticker.history(period=f"{years}y", end=datetime.now().date(), interval="1d")
         logger.debug(f"\tFetched {len(hist)} records for {symbol} ({years} years)")
         return hist
     
@@ -60,8 +62,12 @@ class YahooFinanceClient:
 
         ticker = yf.Ticker(symbol, session=self.session)
         start_datetime = datetime.strptime(start_date, '%Y-%m-%d') + timedelta(days=1)
-        end_datetime = end_date or datetime.now()
-        hist = ticker.history(start=start_datetime, end=end_datetime)
+        # Daily bars only, with an exclusive end of today by default so Yahoo
+        # cannot return a partial current-day bar.
+        end_datetime = end_date or datetime.now().date()
+        hist = ticker.history(
+            start=start_datetime, end=end_datetime, interval="1d"
+        )
         logger.debug(f"\tFetched {len(hist)} new records for {symbol}")
         return hist
 
@@ -69,7 +75,7 @@ class YahooFinanceClient:
         """Return daily CHF per unit of currency; Yahoo uses CHF=X for USD/CHF."""
         symbol = "CHF=X" if currency == "USD" else f"{currency}CHF=X"
         history = yf.Ticker(symbol, session=self.session).history(
-            start=start_date, end=end_date, raise_errors=True
+            start=start_date, end=end_date, interval="1d", raise_errors=True
         )
         logger.debug(f"\tFetched {len(history)} {currency}/CHF rates from {symbol}")
         return history
